@@ -26,6 +26,11 @@ type fakeSubtitles struct {
 	testErr       error
 	testID        string
 	testCfg       subprovider.Config
+
+	// newQueued has, for each QueueNew call, the enrichments done before
+	// it (enriched: nil when not counted).
+	newQueued []int
+	enriched  func() int
 }
 
 func (f *fakeSubtitles) TestProvider(_ context.Context, id string, cfg subprovider.Config) (*int, error) {
@@ -38,6 +43,13 @@ func (f *fakeSubtitles) Status(ctx context.Context) (SubtitleStatus, error) {
 func (f *fakeSubtitles) SearchNow(ctx context.Context, itemID int64) error {
 	f.searched = append(f.searched, itemID)
 	return nil
+}
+func (f *fakeSubtitles) QueueNew(ctx context.Context) {
+	n := -1
+	if f.enriched != nil {
+		n = f.enriched()
+	}
+	f.newQueued = append(f.newQueued, n)
 }
 func (f *fakeSubtitles) SyncNow(ctx context.Context, itemID int64) error {
 	if f.syncErr != nil {
@@ -521,5 +533,22 @@ func TestSubtitleAudioSyncSetting(t *testing.T) {
 	wantStatus(t, e.adminDo("PUT", "/settings", map[string]any{"subtitleAudioSync": true}), 200)
 	if !get() {
 		t.Fatal("after true: off")
+	}
+}
+
+// A scan from the admin screen queues the new titles for subtitles after
+// its enrichment (the search needs the TMDB match).
+func TestScanQueuesNewSubtitles(t *testing.T) {
+	f := &fakeSubtitles{}
+	e := newEnv(t, func(c *Config) { c.SubtitleService = f })
+	f.enriched = func() int {
+		e.matcher.mu.Lock()
+		defer e.matcher.mu.Unlock()
+		return e.matcher.enriched
+	}
+	wantStatus(t, e.adminDo("POST", "/libraries/"+itoa(e.lib)+"/scan", map[string]string{}), http.StatusAccepted)
+	e.api.Wait()
+	if len(f.newQueued) != 1 || f.newQueued[0] != 1 {
+		t.Fatalf("queued at enrichments %v, want [1]", f.newQueued)
 	}
 }

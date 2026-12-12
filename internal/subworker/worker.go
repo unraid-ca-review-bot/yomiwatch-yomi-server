@@ -77,6 +77,13 @@ type Worker struct {
 	pendingItems map[int64]bool
 	pendingSync  map[int64]bool // items SyncNow asked for
 	running      bool
+
+	// newMu guards the watermark of QueueNew: the newest added_at it saw
+	// (at first the worker's creation time) and the items it queued with
+	// that added_at.
+	newMu   sync.Mutex
+	newMark int64
+	newSeen map[int64]bool
 }
 
 // New creates a worker; Run starts its schedule.
@@ -100,7 +107,8 @@ func New(cfg Config) *Worker {
 	cat.SetReader(cfg.ReadDB)
 	return &Worker{cfg: cfg, db: cfg.DB, rd: cfg.ReadDB, cat: cat, store: subs.NewStore(cfg.ReadDB),
 		sync: newAlignSyncer(), log: cfg.Logger, now: cfg.Now, loc: cfg.Location,
-		wake: make(chan struct{}, 1), pendingItems: map[int64]bool{}, pendingSync: map[int64]bool{}}
+		wake: make(chan struct{}, 1), pendingItems: map[int64]bool{}, pendingSync: map[int64]bool{},
+		newMark: cfg.Now().Unix(), newSeen: map[int64]bool{}}
 }
 
 func (w *Worker) metadataLanguage(ctx context.Context) string {
@@ -476,6 +484,70 @@ func (w *Worker) SearchNow(ctx context.Context, itemID int64) error {
 	}
 	w.queue(ids)
 	return nil
+}
+
+// newCap is the most new titles QueueNew queues at a time: a queued run
+// has no time budget and does not yield between titles, so a big import
+// (a whole new library) waits for the run times instead of holding the
+// worker, and the admin's Search now and Check again, for hours.
+const newCap = 50
+
+// QueueNew queues the movies and episodes added since the last call (since
+// the worker was created, at first, so a restart does not queue the whole
+// library), the newest newCap of them, for a run right away: the scans
+// call it after their TMDB enrichment, so new titles need not wait for the
+// next run time. Without an active provider nothing is queued, but the
+// watermark still moves on, so switching one on later does not queue all
+// that was added since the start.
+//
+// added_at is the scanner's clock at the insert, and only one scan writes
+// at a time (scan.ErrBusy), so items appear in added_at order: one
+// committed after a call has an added_at no older than the watermark. The
+// items already seen at the watermark's second are kept, so one added
+// later in that same second is still new.
+func (w *Worker) QueueNew(ctx context.Context) {
+	w.newMu.Lock()
+	defer w.newMu.Unlock()
+	fail := func(err error) {
+		if ctx.Err() == nil { // not when the server stops
+			w.log.Warn("looking for new titles for subtitles failed", "err", err)
+		}
+	}
+	rows, err := w.rd.QueryContext(ctx, `SELECT id, added_at FROM items
+		WHERE kind IN ('movie', 'episode') AND added_at >= ? ORDER BY added_at DESC, id DESC`, w.newMark)
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer rows.Close()
+	mark, seen := w.newMark, maps.Clone(w.newSeen) // kept only when all is read
+	var ids []int64
+	for rows.Next() {
+		var id, added int64
+		if err := rows.Scan(&id, &added); err != nil {
+			fail(err)
+			return
+		}
+		if added == w.newMark && w.newSeen[id] {
+			continue
+		}
+		ids = append(ids, id)
+		if added > mark {
+			mark, seen = added, map[int64]bool{}
+		}
+		if added == mark {
+			seen[id] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		fail(err)
+		return
+	}
+	w.newMark, w.newSeen = mark, seen
+	if !w.enabled(ctx) {
+		return
+	}
+	w.queue(ids[:min(len(ids), newCap)]) // newest first
 }
 
 // SyncNow queues a movie or episode for checking its subtitles again

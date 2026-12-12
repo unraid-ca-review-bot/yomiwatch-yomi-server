@@ -677,11 +677,21 @@ func (a *API) libraryExists(w http.ResponseWriter, ctx context.Context, id int64
 }
 
 // enrichAfterScan matches new items with TMDB, looks up age ratings and
-// then merges movie versions.
+// then merges movie versions and queues the new titles for subtitles.
 func (a *API) enrichAfterScan(ctx context.Context) {
 	a.enrich(ctx)
 	if ctx.Err() == nil {
 		a.MergeVersions(ctx, 0)
+		a.QueueNewSubtitles(ctx)
+	}
+}
+
+// QueueNewSubtitles queues the movies and episodes added since its last
+// call for a subtitle search right away; the scans call it after their
+// TMDB enrichment. Nothing without a subtitle worker.
+func (a *API) QueueNewSubtitles(ctx context.Context) {
+	if a.cfg.SubtitleService != nil {
+		a.cfg.SubtitleService.QueueNew(ctx)
 	}
 }
 
