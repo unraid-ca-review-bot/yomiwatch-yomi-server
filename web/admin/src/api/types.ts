@@ -796,6 +796,44 @@ export interface TitleFile {
   /** Sidecar, downloaded and corrected subtitle files (the embedded tracks are in `subtitles`). Absent on older servers. */
   subtitleFiles?: SubtitleFile[];
   subtitleJobs?: SubtitleJob[];
+  /** Only on the played file; absent on other files and on older servers. */
+  segments?: FileSegments;
+}
+
+export type SegmentKind = "intro" | "recap" | "credits" | "preview";
+
+/** A segment the TV uses; `source` is a source id. */
+export interface UsedSegment {
+  kind: SegmentKind;
+  startS: number;
+  /** null = until the end. */
+  endS: number | null;
+  auto: boolean;
+  source: string;
+}
+
+export interface SegmentRow {
+  kind: SegmentKind;
+  startS: number;
+  endS: number | null;
+  certain: boolean;
+  used: boolean;
+  fits: boolean;
+}
+
+export interface SegmentSourceReport {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** "not_found", "gone", "error", null (never looked up) or another value when found. */
+  result: string | null;
+  checkedAt: string | null;
+  segments: SegmentRow[];
+}
+
+export interface FileSegments {
+  used: UsedSegment[];
+  sources: SegmentSourceReport[];
 }
 
 export interface TitleEpisode {

@@ -113,3 +113,34 @@ describe("EpisodeList menu", () => {
     expect(screen.getByText("set by hand")).toBeTruthy();
   });
 });
+
+describe("EpisodeList segments", () => {
+  const withSegments = (): TitleSeason => {
+    const s = season([]);
+    s.episodes[0].files[0].segments = {
+      used: [
+        { kind: "credits", startS: 2400, endS: null, auto: true, source: "a" },
+        { kind: "intro", startS: 10, endS: 90, auto: true, source: "a" },
+      ],
+      sources: [{ id: "a", name: "Audio analysis", enabled: true, result: "ok", checkedAt: null, segments: [] }],
+    };
+    return s;
+  };
+
+  it("tags the episode row with its segment kinds", () => {
+    render(() => <EpisodeList season={withSegments()} wanted={[]} />);
+    const tags = [...document.querySelectorAll(".title-episode-segments .badge")].map((b) => b.textContent);
+    expect(tags).toEqual(["Intro", "Credits"]);
+  });
+
+  it("shows no tags without segments", () => {
+    render(() => <EpisodeList season={season([])} wanted={[]} />);
+    expect(document.querySelector(".title-episode-segments")).toBeNull();
+  });
+
+  it("shows the Segments block in the open panel", () => {
+    render(() => <EpisodeList season={withSegments()} wanted={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Pilot/ }));
+    expect(screen.getByRole("heading", { name: "Segments" })).toBeTruthy();
+  });
+});

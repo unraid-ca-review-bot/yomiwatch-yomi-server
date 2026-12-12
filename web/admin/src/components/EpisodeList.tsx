@@ -22,6 +22,7 @@ import FoldedLanguages, { MAX_CHIPS } from "./FoldedLanguages";
 import Icon from "./Icon";
 import MenuButton, { type MenuItem } from "./MenuButton";
 import Meta from "./Meta";
+import SegmentsBlock, { kindLabel, segmentKinds } from "./SegmentsBlock";
 import SubtitleList from "./SubtitleList";
 import SubtitleChip from "./SubtitleChip";
 import SubtitleResultLine from "./SubtitleResultLine";
@@ -149,6 +150,7 @@ function EpisodePanel(props: SubProps & { episode: TitleEpisode; id: string }) {
                 </div>
               </dl>
               <SubtitleList file={file()} wanted={props.wanted} embedded={false} actions={props.actions} busy={props.busy} quiet />
+              <Show when={file().segments}>{(seg) => <SegmentsBlock segments={seg()} />}</Show>
             </Show>
           </>
         )}
@@ -168,6 +170,10 @@ function EpisodeRow(
   const others = () => subtitleLanguages(e()).filter((l) => !props.wanted.some((w) => w.toUpperCase() === l));
   const room = () => Math.max(0, MAX_CHIPS - props.wanted.length);
   const quality = () => qualityLabels(mainFile(e().files)?.video ?? null);
+  const kinds = () => {
+    const f = mainFile(e().files);
+    return f?.playable ? segmentKinds(f.segments) : [];
+  };
   const menuItems = (): MenuItem[] => {
     const items: MenuItem[] = [];
     const subs = props.actions;
@@ -197,6 +203,11 @@ function EpisodeRow(
               </Show>
             </span>
             <Meta class="title-episode-sub" parts={[e().durationS > 0 && runtimeText(e().durationS), addedText(e().addedAt, serverNow())]} />
+            <Show when={kinds().length > 0}>
+              <span class="title-episode-segments">
+                <For each={kinds()}>{(k) => <Badge>{kindLabel(k)}</Badge>}</For>
+              </span>
+            </Show>
           </span>
         </button>
         <span class="title-episode-subs">

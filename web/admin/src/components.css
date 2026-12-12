@@ -4257,3 +4257,49 @@
   font-weight: 600;
   opacity: 0.85;
 }
+
+.segments-used,
+.segments-sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.segments-used li,
+.segments-source,
+.segments-source-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.segments-source-row {
+  padding: 2px 0 2px 16px;
+  border-top: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.segments-source-group {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+
+.segments-source-group > .segments-source {
+  border-top: 0;
+  padding: 4px 0;
+}
+
+.segments-block {
+  margin-top: 16px;
+}
+
+.title-episode-segments {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}

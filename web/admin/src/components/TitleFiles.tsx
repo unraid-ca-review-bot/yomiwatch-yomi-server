@@ -11,6 +11,7 @@ import type { SubtitleActions } from "../subtitleActions";
 import Badge from "./Badge";
 import Icon from "./Icon";
 import Meta from "./Meta";
+import SegmentsBlock from "./SegmentsBlock";
 import SubtitleList from "./SubtitleList";
 import { PictureMeta } from "./TrackMeta";
 
@@ -117,6 +118,7 @@ function FileCard(props: { file: TitleFile; open: boolean; wanted: string[]; act
                 <SubtitleList file={f()} wanted={props.wanted} embedded actions={props.actions} busy={props.busy} />
               </div>
             </div>
+            <Show when={f().segments}>{(seg) => <SegmentsBlock segments={seg()} />}</Show>
           </Show>
         </div>
       </Show>
