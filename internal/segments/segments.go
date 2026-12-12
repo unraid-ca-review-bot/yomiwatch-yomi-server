@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -193,12 +194,14 @@ func ForFile(ctx context.Context, rd *sql.DB, fileID int64, durationS float64, s
 	return out, nil
 }
 
-func scanSegment(rows *sql.Rows) (Segment, error) {
+// scanSegment reads source,kind,start_s,end_s,certain, after any leading
+// columns scanned into lead.
+func scanSegment(rows *sql.Rows, lead ...any) (Segment, error) {
 	var s Segment
 	var kind string
 	var end sql.NullFloat64
 	var certain int
-	if err := rows.Scan(&s.Source, &kind, &s.StartS, &end, &certain); err != nil {
+	if err := rows.Scan(append(lead, &s.Source, &kind, &s.StartS, &end, &certain)...); err != nil {
 		return s, err
 	}
 	s.Kind, s.Certain = Kind(kind), certain != 0
@@ -289,14 +292,10 @@ func Report(ctx context.Context, rd *sql.DB, files map[int64]float64, sources []
 		return out, nil
 	}
 	ids := make([]any, 0, len(files))
-	marks := ""
 	for id := range files {
-		if marks != "" {
-			marks += ","
-		}
-		marks += "?"
 		ids = append(ids, id)
 	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 	segs := map[int64]map[string][]Segment{}
 	rows, err := rd.QueryContext(ctx, `SELECT file_id,source,kind,start_s,end_s,certain FROM segments WHERE file_id IN (`+marks+`) ORDER BY start_s`, ids...)
 	if err != nil {
@@ -305,17 +304,9 @@ func Report(ctx context.Context, rd *sql.DB, files map[int64]float64, sources []
 	defer rows.Close()
 	for rows.Next() {
 		var fid int64
-		var s Segment
-		var kind string
-		var end sql.NullFloat64
-		var certain int
-		if err := rows.Scan(&fid, &s.Source, &kind, &s.StartS, &end, &certain); err != nil {
+		s, err := scanSegment(rows, &fid)
+		if err != nil {
 			return nil, err
-		}
-		s.Kind, s.Certain = Kind(kind), certain != 0
-		if end.Valid {
-			e := end.Float64
-			s.EndS = &e
 		}
 		if segs[fid] == nil {
 			segs[fid] = map[string][]Segment{}
