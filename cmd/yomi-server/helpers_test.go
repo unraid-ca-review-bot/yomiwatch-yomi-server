@@ -536,3 +536,32 @@ func TestScanLibrariesBusy(t *testing.T) {
 		t.Fatalf("enrichments = %d; want 1", m3.count())
 	}
 }
+
+// queueingScanner records when the new titles are queued for subtitles.
+type queueingScanner struct {
+	*fakeScanner
+	m      *fakeMatcher
+	queued []int // enrichments done at each call
+}
+
+func (q *queueingScanner) QueueNewSubtitles(ctx context.Context) {
+	q.queued = append(q.queued, q.m.count())
+}
+
+// After a scan the new titles are queued for subtitles, after the
+// enrichment (the search needs the TMDB match); not when every library was
+// busy and nothing was enriched.
+func TestScanLibrariesQueuesNewSubtitles(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	m := &fakeMatcher{}
+	sc := &queueingScanner{fakeScanner: &fakeScanner{}, m: m}
+	scanLibraries(context.Background(), sc, m, nil, []int64{1, 2}, log, false)
+	if len(sc.queued) != 1 || sc.queued[0] != 1 {
+		t.Fatalf("queued at enrichments %v, want [1]", sc.queued)
+	}
+	busy := &queueingScanner{fakeScanner: &fakeScanner{fail: 1, err: httpapi.ErrScanRunning}, m: m}
+	scanLibraries(context.Background(), busy, m, nil, []int64{1}, log, false)
+	if len(busy.queued) != 0 {
+		t.Fatalf("queued %v without a scan", busy.queued)
+	}
+}

@@ -134,6 +134,14 @@ type refetchResumer interface {
 	ResumeRefetches()
 }
 
+// subtitleQueuer is implemented by httpapi.API: it queues the movies and
+// episodes added since the last call for a subtitle search right away.
+type subtitleQueuer interface {
+	QueueNewSubtitles(ctx context.Context)
+}
+
+var _ subtitleQueuer = (*httpapi.API)(nil)
+
 // versionMerger is implemented by httpapi.API: it merges movies with the
 // same TMDB match into one movie with versions, with events.
 type versionMerger interface {
@@ -227,6 +235,10 @@ func scanLibraries(ctx context.Context, sc libraryScanner, m enricher, ev *event
 	}
 	if mv, ok := sc.(versionMerger); ok {
 		mv.MergeVersions(ctx, 0)
+	}
+	// After the enrichment: the search needs the TMDB match.
+	if q, ok := sc.(subtitleQueuer); ok {
+		q.QueueNewSubtitles(ctx)
 	}
 	// After the enrichment, so titles TMDB could not match count too.
 	for _, f := range follow {
