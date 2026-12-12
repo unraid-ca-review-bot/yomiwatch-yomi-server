@@ -1,5 +1,5 @@
 import { Route, Router } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -75,7 +75,12 @@ const episode = (id: number, over: Partial<Detail> = {}): Detail => ({
 function mount(
   path: string,
   details: Record<number, Detail>,
-  opts: { canPlay?: boolean; decision?: Decision; trackChoice?: (id: number, c: { audioLanguage: string; subtitleLanguage: string }) => Promise<void> } = {},
+  opts: {
+    canPlay?: boolean;
+    decision?: Decision;
+    trackChoice?: (id: number, c: { audioLanguage: string; subtitleLanguage: string }) => Promise<void>;
+    clearTrackChoice?: (id: number) => Promise<void>;
+  } = {},
 ) {
   vi.stubGlobal("scrollTo", () => {});
   window.history.pushState({}, "", "/web/title/100");
@@ -93,6 +98,7 @@ function mount(
       return d;
     }),
     trackChoice: vi.fn(opts.trackChoice ?? (async () => {})),
+    clearTrackChoice: vi.fn(opts.clearTrackChoice ?? (async () => {})),
     absolute: (p: string) => p,
   } as unknown as TvApi;
   const session = {
@@ -111,7 +117,12 @@ function mount(
       </Router>
     </SessionContext.Provider>
   ));
-  return { playbacks, makePlayback, session, tv: tv as TvApi & { trackChoice: ReturnType<typeof vi.fn> } };
+  return {
+    playbacks,
+    makePlayback,
+    session,
+    tv: tv as TvApi & { item: ReturnType<typeof vi.fn>; trackChoice: ReturnType<typeof vi.fn>; clearTrackChoice: ReturnType<typeof vi.fn> },
+  };
 }
 
 describe("player", () => {
@@ -152,8 +163,8 @@ describe("player", () => {
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
     expect(screen.getByText("AUDIO")).toBeTruthy();
     expect(screen.getByText("SUBTITLES")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Off" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Dutch" }));
+    expect(screen.getByRole("radio", { name: "Off" })).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "Dutch" }));
     expect(playbacks[0].changeTracks).toHaveBeenCalledWith(1, 3);
     expect(tv.trackChoice).toHaveBeenCalledWith(5, { audioLanguage: "en", subtitleLanguage: "nl" });
     expect(localStorage.getItem("yomi.tracks.4")).toBeNull();
@@ -173,7 +184,7 @@ describe("player", () => {
     await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
     await screen.findByText("The Rings of Power");
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    await user.click(screen.getByRole("button", { name: "Off" }));
+    await user.click(screen.getByRole("radio", { name: "Off" }));
     expect(playbacks[0].changeTracks).toHaveBeenLastCalledWith(1, null);
     expect(tv.trackChoice).toHaveBeenLastCalledWith(5, { audioLanguage: "eng", subtitleLanguage: "" });
   });
@@ -185,7 +196,7 @@ describe("player", () => {
     await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
     await screen.findByText("The Rings of Power");
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    await user.click(screen.getByRole("button", { name: "Dutch" }));
+    await user.click(screen.getByRole("radio", { name: "Dutch" }));
     expect(playbacks[0].changeTracks).toHaveBeenCalledWith(1, 3);
     expect(tv.trackChoice).toHaveBeenCalled();
     expect(await screen.findByText("Couldn't remember this choice")).toBeTruthy();
@@ -202,7 +213,7 @@ describe("player", () => {
     await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
     await screen.findByText("The Rings of Power");
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    await user.click(screen.getByRole("button", { name: "Dutch" }));
+    await user.click(screen.getByRole("radio", { name: "Dutch" }));
     await waitFor(() => expect(session.handleAuthError).toHaveBeenCalledWith(refused));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText("Couldn't remember this choice")).toBeNull();
@@ -216,58 +227,9 @@ describe("player", () => {
     await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
     await screen.findByText("The Rings of Power");
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    await user.click(screen.getByRole("button", { name: "Unknown language" }));
+    await user.click(screen.getByRole("radio", { name: "Unknown language" }));
     expect(playbacks[0].changeTracks).toHaveBeenCalledWith(1, 7);
     expect(tv.trackChoice).not.toHaveBeenCalled();
-  });
-
-  it("shows the lowered quality in the menu", async () => {
-    const user = userEvent.setup();
-    const decision = { quality: { height: 480, kbps: 2000 } } as Decision;
-    const { playbacks } = mount("/watch/5?t=0", { 5: episode(5) }, { decision });
-    await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-    await screen.findByText("The Rings of Power");
-    await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    expect(screen.getByText("QUALITY")).toBeTruthy();
-    expect(screen.getByText("480p, matched to the connection").closest("button")).toBeNull();
-  });
-
-  it("shows no quality line for the original", async () => {
-    const user = userEvent.setup();
-    const { playbacks } = mount("/watch/5?t=0", { 5: episode(5) }, { decision: { quality: null } as Decision });
-    await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-    await screen.findByText("The Rings of Power");
-    await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    expect(screen.getByText("SUBTITLES")).toBeTruthy();
-    expect(screen.queryByText("QUALITY")).toBeNull();
-  });
-
-  it("goes to the next episode at the end", async () => {
-    const next = episode(7, { progress: { positionS: 120, durationS: 3840, watched: false } });
-    const { playbacks } = mount("/watch/5?t=3800", { 5: episode(5, { nextEpisode: next }), 7: episode(7) });
-    await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-    await screen.findByText("Episode 5");
-    playbacks[0].setState({ kind: "ended" });
-    await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/web/watch/7?t=120"));
-    expect(playbacks[0].stop).toHaveBeenCalled();
-    await waitFor(() => expect(playbacks[1]?.start).toHaveBeenCalledWith(7, 120));
-  });
-
-  it("offers the next episode in the last 30 seconds", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const next = episode(7);
-      const { playbacks } = mount("/watch/5?t=3700", { 5: episode(5, { nextEpisode: next }), 7: episode(7) });
-      await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-      await screen.findByText("Episode 5");
-      expect(screen.queryByRole("button", { name: "Next episode" })).toBeNull();
-      playbacks[0].setPosition(3815);
-      await vi.advanceTimersByTimeAsync(600);
-      fireEvent.click(await screen.findByRole("button", { name: "Next episode" }));
-      await waitFor(() => expect(window.location.pathname).toBe("/web/watch/7"));
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   describe("segments", () => {
@@ -320,26 +282,431 @@ describe("player", () => {
       expect(playbacks[0].seekTo).not.toHaveBeenCalled();
     });
 
-    it("shows Next when certain credits start", async () => {
-      const next = episode(7);
-      const { playbacks } = await play({ nextEpisode: next, segments: [{ kind: "credits", startS: 3500, endS: null, auto: true }] });
-      playbacks[0].setPosition(3400);
+    it("hides the skip button while a panel is open", async () => {
+      const { playbacks } = await play({ segments: [{ kind: "intro", startS: 30, endS: 120, auto: false }] });
+      playbacks[0].setPosition(40);
       await vi.advanceTimersByTimeAsync(600);
-      expect(screen.queryByRole("button", { name: "Next episode" })).toBeNull();
-      playbacks[0].setPosition(3510);
+      await screen.findByRole("button", { name: "Skip intro" });
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(screen.queryByRole("button", { name: "Skip intro" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(screen.getByRole("button", { name: "Skip intro" })).toBeTruthy();
+    });
+  });
+
+  describe("next episode card", () => {
+    const FAKE = ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] as const;
+    const next = episode(7, {
+      title: "The Eye",
+      season: 2,
+      episode: 4,
+      images: { poster: "", backdrop: "", logo: "", still: "/img/7/still" },
+      progress: { positionS: 120, durationS: 3840, watched: false },
+    });
+    async function near(over: Partial<Detail> = {}, at = 3700) {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...FAKE] });
+      const m = mount(`/watch/5?t=${at}`, { 5: episode(5, { nextEpisode: next, ...over }), 7: episode(7) });
+      await waitFor(() => expect(m.playbacks[0]?.state().kind).toBe("playing"));
+      await screen.findByText("Episode 5");
+      return m;
+    }
+    afterEach(() => vi.useRealTimers());
+    const card = () => screen.queryByTestId("pl-nextcard");
+    const fill = () => document.querySelector<HTMLElement>(".pl-nextcard-fill");
+    const fillState = () => fill()?.style.getPropertyValue("--pl-fill-state");
+    const at = async (p: FakePlayback, s: number) => {
+      p.setPosition(s);
       await vi.advanceTimersByTimeAsync(600);
-      expect(await screen.findByRole("button", { name: "Next episode" })).toBeTruthy();
+    };
+    const onNext = () => window.location.pathname + window.location.search === "/web/watch/7?t=120";
+    const announcer = () => screen.getByTestId("pl-next-announce");
+
+    it("shows the card from the credits with still, S · E and title, without a Next button in the control bar", async () => {
+      const { playbacks } = await near({ segments: [{ kind: "credits", startS: 3264, endS: null, auto: false }] }, 3000);
+      await at(playbacks[0], 3200);
+      expect(card()).toBeNull();
+      await at(playbacks[0], 3270);
+      const c = card() as HTMLElement;
+      expect(c).toBeTruthy();
+      expect(c.querySelector("img")?.getAttribute("src")).toBe("/img/7/still?w=960");
+      expect(within(c).getByText("S2 · E4")).toBeTruthy();
+      expect(within(c).getByText("The Eye")).toBeTruthy();
+      expect(within(c).getByRole("button", { name: "Next episode" })).toBeTruthy();
+      expect(document.querySelector(".pl-ui .pl-next")).toBeNull();
+      // uncertain credits: no fill before 30 seconds from the end
+      expect(fill()).toBeNull();
+      await at(playbacks[0], 3815);
+      expect(fillState()).toBe("running");
     });
 
-    it("keeps Next at 30 seconds from the end for uncertain credits", async () => {
-      const next = episode(7);
-      const { playbacks } = await play({ nextEpisode: next, segments: [{ kind: "credits", startS: 3264, endS: null, auto: false }] });
-      playbacks[0].setPosition(3600);
-      await vi.advanceTimersByTimeAsync(600);
-      expect(screen.queryByRole("button", { name: "Next episode" })).toBeNull();
-      playbacks[0].setPosition(3815);
-      await vi.advanceTimersByTimeAsync(600);
-      expect(await screen.findByRole("button", { name: "Next episode" })).toBeTruthy();
+    it("stays while the controls hide", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(HIDE_CONTROLS_MS + 500);
+      expect(document.querySelector(".pl-ui-hidden")).not.toBeNull();
+      expect(card()?.closest(".pl-ui")).toBeNull();
+    });
+
+    it("fills up and then plays the next episode", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      expect(fillState()).toBe("running");
+      expect(fill()?.style.getPropertyValue("--pl-fill-duration")).toBe("10s");
+      await vi.advanceTimersByTimeAsync(8500);
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      await waitFor(() => expect(onNext()).toBe(true));
+      expect(playbacks[0].stop).toHaveBeenCalled();
+      await waitFor(() => expect(playbacks[1]?.start).toHaveBeenCalledWith(7, 120));
+    });
+
+    it("a click on the button plays the next episode at once", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      fireEvent.click(within(card() as HTMLElement).getByRole("button", { name: "Next episode" }));
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("freezes while paused, also at the very end, and resumes from there", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(9000);
+      playbacks[0].setState({ kind: "paused" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fillState()).toBe("paused");
+      expect(Number.parseFloat(fill()?.style.getPropertyValue("--pl-fill-delay") ?? "0")).toBeLessThan(-8);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onNext()).toBe(false);
+      playbacks[0].setState({ kind: "playing" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fillState()).toBe("running");
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("freezes while a panel is open (the card hides) and resumes when it closes", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(5000);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(card()).toBeNull();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onNext()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(fillState()).toBe("running");
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("seeking back out of the credits resets it; forward again starts from empty", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(8000);
+      await at(playbacks[0], 3000);
+      expect(card()).toBeNull();
+      await at(playbacks[0], 3815);
+      expect(fill()?.style.getPropertyValue("--pl-fill-delay")).toBe("0s");
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("autoplay switched off removes the fill and nothing starts; on again starts from empty", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(5000);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("switch", { name: "Autoplay" }));
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(card()).toBeTruthy();
+      expect(fill()).toBeNull();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onNext()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("switch", { name: "Autoplay" }));
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(fill()?.style.getPropertyValue("--pl-fill-delay")).toBe("0s");
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("at the end with autoplay on: the fill finishes, then the next episode", async () => {
+      const { playbacks } = await near({}, 3800);
+      playbacks[0].setState({ kind: "ended" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onNext()).toBe(false);
+      expect(card()).toBeTruthy();
+      expect(fillState()).toBe("running");
+      await vi.advanceTimersByTimeAsync(10_500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("at the end with autoplay off: stays on the card, nothing starts until the click", async () => {
+      localStorage.setItem("yomi.autoplay", "off");
+      const { playbacks } = await near({}, 3800);
+      playbacks[0].setState({ kind: "ended" });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(onNext()).toBe(false);
+      expect(screen.queryByTestId("elsewhere")).toBeNull();
+      expect(fill()).toBeNull();
+      fireEvent.click(within(card() as HTMLElement).getByRole("button", { name: "Next episode" }));
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("at the end with a panel open: nothing starts until it closes", async () => {
+      const { playbacks } = await near({}, 3800);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      playbacks[0].setState({ kind: "ended" });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(onNext()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      await vi.advanceTimersByTimeAsync(10_500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("without a next episode the end leaves the player, as before", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...FAKE] });
+      const { playbacks } = mount("/watch/5?t=3800", { 5: episode(5) });
+      await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
+      await screen.findByText("Episode 5");
+      await at(playbacks[0], 3815);
+      expect(card()).toBeNull();
+      playbacks[0].setState({ kind: "ended" });
+      expect(await screen.findByTestId("elsewhere")).toBeTruthy();
+      expect(playbacks[0].stop).toHaveBeenCalled();
+    });
+
+    it("announces the start of the fill once to screen readers", async () => {
+      const { playbacks } = await near();
+      expect(announcer().textContent).toBe("");
+      expect(announcer().getAttribute("role")).toBe("status");
+      await at(playbacks[0], 3815);
+      expect(announcer().textContent).toBe("Next episode starts in 10 seconds");
+      const node = announcer().firstChild;
+      playbacks[0].setState({ kind: "paused" });
+      await vi.advanceTimersByTimeAsync(0);
+      playbacks[0].setState({ kind: "playing" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(announcer().textContent).toBe("Next episode starts in 10 seconds");
+      expect(announcer().firstChild).toBe(node);
+    });
+  });
+
+  describe("panels", () => {
+    const decision: Decision = {
+      method: "audio",
+      videoCodec: "copy",
+      audioCodec: "aac",
+      audioIndex: 1,
+      audioChannels: 2,
+      subtitle: "vtt",
+      subtitleIndex: 3,
+      warnings: [],
+      quality: null,
+    };
+    const video = () => document.querySelector("video") as HTMLVideoElement;
+    async function open(over: Partial<Detail> = {}, dec: Decision = decision) {
+      const user = userEvent.setup();
+      const m = mount("/watch/5?t=0", { 5: episode(5, over) }, { decision: dec });
+      await waitFor(() => expect(m.playbacks[0]?.state().kind).toBe("playing"));
+      await screen.findByText("The Rings of Power");
+      return { ...m, user };
+    }
+    const settings = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      return screen.getByRole("region", { name: "Settings" });
+    };
+
+    it("Audio & subtitles: a check on the chosen tracks, the language and a detail line, Off first", async () => {
+      const { user } = await open({
+        subtitles: [
+          { index: 2, codec: "subrip", language: "en", title: "SDH", image: false, default: false, forced: false },
+          { index: 3, codec: "subrip", language: "nl", image: false, default: false, forced: false },
+          { index: 4, codec: "pgs", language: "de", image: true, default: false, forced: false },
+        ],
+      });
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      const panel = screen.getByRole("region", { name: "Audio & subtitles" });
+      const english = within(within(panel).getByRole("radiogroup", { name: "AUDIO" })).getByRole("radio", { name: "English" });
+      expect(english.getAttribute("aria-checked")).toBe("true");
+      // Channels and codec as two parts, no dot between them (a hidden comma for screen readers).
+      expect(english.textContent).toContain("5.1, Dolby Digital Plus");
+      expect(english.textContent).not.toContain("·");
+      const subs = within(within(panel).getByRole("radiogroup", { name: "SUBTITLES" })).getAllByRole("radio");
+      expect(subs.map((r) => r.textContent)).toEqual(["Off", "EnglishSDH", "Dutch", "GermanImage subtitles. The video will be transcoded."]);
+      expect(subs.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false"]);
+      expect(panel.querySelectorAll("[data-chosen]")).toHaveLength(2);
+      expect(within(panel).queryByRole("button", { name: "Use profile default" })).toBeNull();
+    });
+
+    it("Audio & subtitles: a forced subtitle track has a Forced badge as its detail", async () => {
+      const { user } = await open({
+        subtitles: [{ index: 2, codec: "subrip", language: "nl", image: false, default: false, forced: true }],
+      });
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      const panel = screen.getByRole("region", { name: "Audio & subtitles" });
+      const subs = within(panel).getByRole("radiogroup", { name: "SUBTITLES" });
+      expect(within(subs).getByText("Forced").classList.contains("badge")).toBe(true);
+    });
+
+    it("Use profile default shows only for a title's own choice and goes back to the profile's tracks", async () => {
+      const mine = { audioIndex: 1, subtitleIndex: 3, source: "title" as const };
+      const { user, tv, playbacks } = await open({ tracks: mine });
+      tv.item.mockImplementation(async () => episode(5, { tracks: { audioIndex: 1, subtitleIndex: 2, source: "profile" } }));
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      await user.click(screen.getByRole("button", { name: "Use profile default" }));
+      expect(tv.clearTrackChoice).toHaveBeenCalledWith(5);
+      await waitFor(() => expect(playbacks[0].changeTracks).toHaveBeenCalledWith(1, 2));
+      expect(screen.queryByRole("button", { name: "Use profile default" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Audio & subtitles" }).contains(document.activeElement)).toBe(true);
+    });
+
+    it("Use profile default appears after a choice of the viewer's own", async () => {
+      const { user } = await open({ tracks: { audioIndex: 1, subtitleIndex: 3, source: "profile" } });
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      expect(screen.queryByRole("button", { name: "Use profile default" })).toBeNull();
+      await user.click(screen.getByRole("radio", { name: "Off" }));
+      expect(screen.getByRole("button", { name: "Use profile default" })).toBeTruthy();
+    });
+
+    it("one panel at a time; the button and Escape close it, focus goes back to the button", async () => {
+      const { user } = await open();
+      const audioBtn = screen.getByRole("button", { name: "Audio & subtitles" });
+      const settingsBtn = screen.getByRole("button", { name: "Settings" });
+      await user.click(audioBtn);
+      expect(audioBtn.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.getByRole("region", { name: "Audio & subtitles" }).contains(document.activeElement)).toBe(true);
+      await user.click(settingsBtn);
+      expect(screen.queryByRole("region", { name: "Audio & subtitles" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Settings" })).toBeTruthy();
+      // the first row, not the Autoplay switch (on by default): Enter must not switch it off by accident
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Subtitle size: Normal" }));
+      expect(audioBtn.getAttribute("aria-expanded")).toBe("false");
+      expect(settingsBtn.getAttribute("aria-expanded")).toBe("true");
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("region", { name: "Settings" })).toBeNull();
+      expect(document.activeElement).toBe(settingsBtn);
+      expect(screen.queryByTestId("elsewhere")).toBeNull(); // Escape closed the panel, not the player
+      await user.click(audioBtn);
+      await user.click(audioBtn);
+      expect(screen.queryByRole("region", { name: "Audio & subtitles" })).toBeNull();
+      expect(document.activeElement).toBe(audioBtn);
+    });
+
+    it("arrows do not seek while the focus is in an open panel", async () => {
+      const { user, playbacks } = await open();
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      expect(screen.getByRole("region", { name: "Audio & subtitles" }).contains(document.activeElement)).toBe(true);
+      await user.keyboard("{ArrowRight}{ArrowLeft}");
+      await settings(user);
+      await user.keyboard("{ArrowRight}{ArrowLeft}");
+      expect(playbacks[0].seekTo).not.toHaveBeenCalled();
+      await user.keyboard("{Escape}");
+      await user.keyboard("{ArrowRight}");
+      expect(playbacks[0].seekTo).toHaveBeenCalledTimes(1);
+    });
+
+    it("Settings: Quality is read-only, Original or the lowered height", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      const quality = within(panel).getByText("Quality");
+      expect(quality.nextElementSibling?.textContent).toBe("Original");
+      expect(quality.closest("button")).toBeNull();
+      cleanup();
+      const again = await open({}, { ...decision, quality: { height: 480, kbps: 2000 } });
+      const p2 = await settings(again.user);
+      expect(within(p2).getByText("480p, matched to the connection").closest("button")).toBeNull();
+    });
+
+    it("Subtitle size cycles Small, Normal, Large, is stored and sizes the subtitles", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      await user.click(within(panel).getByRole("button", { name: "Subtitle size: Normal" }));
+      expect(localStorage.getItem("yomi.subtitleSize")).toBe("large");
+      expect(video().classList.contains("pl-video--sub-large")).toBe(true);
+      await user.click(within(panel).getByRole("button", { name: "Subtitle size: Large" }));
+      expect(video().classList.contains("pl-video--sub-small")).toBe(true);
+      expect(video().classList.contains("pl-video--sub-large")).toBe(false);
+      await user.click(within(panel).getByRole("button", { name: "Subtitle size: Small" }));
+      expect(within(panel).getByRole("button", { name: "Subtitle size: Normal" })).toBeTruthy();
+      expect(localStorage.getItem("yomi.subtitleSize")).toBe("normal");
+      expect(video().className).toBe("pl-video");
+    });
+
+    it("Subtitle background switches between None and Box and is stored", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      const row = within(panel).getByRole("button", { name: "Subtitle background: None" });
+      expect(video().classList.contains("pl-video--sub-box")).toBe(false);
+      await user.click(row);
+      expect(localStorage.getItem("yomi.subtitleBackground")).toBe("box");
+      expect(video().classList.contains("pl-video--sub-box")).toBe(true);
+      await user.click(within(panel).getByRole("button", { name: "Subtitle background: Box" }));
+      expect(localStorage.getItem("yomi.subtitleBackground")).toBe("none");
+      expect(video().classList.contains("pl-video--sub-box")).toBe(false);
+    });
+
+    it("reads stored settings, and an unknown stored value as the default", async () => {
+      localStorage.setItem("yomi.subtitleSize", "small");
+      localStorage.setItem("yomi.subtitleBackground", "box");
+      localStorage.setItem("yomi.autoplay", "off");
+      const first = await open();
+      expect(video().classList.contains("pl-video--sub-small")).toBe(true);
+      expect(video().classList.contains("pl-video--sub-box")).toBe(true);
+      const p1 = await settings(first.user);
+      expect(within(p1).getByRole("button", { name: "Subtitle size: Small" })).toBeTruthy();
+      expect(within(p1).getByRole("button", { name: "Subtitle background: Box" })).toBeTruthy();
+      expect(within(p1).getByRole("switch", { name: "Autoplay" }).getAttribute("aria-checked")).toBe("false");
+      cleanup();
+      localStorage.setItem("yomi.subtitleSize", "huge");
+      localStorage.setItem("yomi.subtitleBackground", "outline");
+      localStorage.setItem("yomi.autoplay", "maybe");
+      const second = await open();
+      expect(video().className).toBe("pl-video");
+      const p2 = await settings(second.user);
+      expect(within(p2).getByRole("button", { name: "Subtitle size: Normal" })).toBeTruthy();
+      expect(within(p2).getByRole("button", { name: "Subtitle background: None" })).toBeTruthy();
+      expect(within(p2).getByRole("switch", { name: "Autoplay" }).getAttribute("aria-checked")).toBe("true");
+    });
+
+    it("Playback speed cycles 0.75×, 1×, 1.25×, 1.5× from 1×, not stored", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      await user.click(within(panel).getByRole("button", { name: "Playback speed: 1×" }));
+      expect(video().playbackRate).toBe(1.25);
+      await user.click(within(panel).getByRole("button", { name: "Playback speed: 1.25×" }));
+      await user.click(within(panel).getByRole("button", { name: "Playback speed: 1.5×" }));
+      expect(video().playbackRate).toBe(0.75);
+      expect(video().defaultPlaybackRate).toBe(0.75);
+      expect(within(panel).getByRole("button", { name: "Playback speed: 0.75×" })).toBeTruthy();
+      expect(Object.keys(localStorage).filter((k) => k.includes("speed"))).toEqual([]);
+    });
+
+    it("Autoplay is a switch, on by default, stored per browser", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      const sw = within(panel).getByRole("switch", { name: "Autoplay" });
+      expect(sw.getAttribute("aria-checked")).toBe("true");
+      await user.click(sw);
+      expect(sw.getAttribute("aria-checked")).toBe("false");
+      expect(localStorage.getItem("yomi.autoplay")).toBe("off");
+      await user.keyboard(" ");
+      expect(sw.getAttribute("aria-checked")).toBe("true");
+      expect(localStorage.getItem("yomi.autoplay")).toBe("on");
+    });
+
+    it("shows the playback info", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      expect(within(panel).getByText("PLAYBACK INFO")).toBeTruthy();
+      const info = within(panel).getByText("Method").parentElement as HTMLElement;
+      expect(info.textContent).toBe("MethodAudio converted by the serverVideoOriginalAudioAAC, StereoSubtitlesText");
     });
   });
 

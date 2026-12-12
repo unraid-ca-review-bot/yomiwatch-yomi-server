@@ -4,11 +4,14 @@
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { ApiError } from "@yomiwatch/sdk/api/errors";
-import { resumeAt } from "@yomiwatch/sdk/api/items";
+import { imageUrl } from "@yomiwatch/sdk/api/images";
+import { hidesSpoilers, resumeAt, spoilerHidden } from "@yomiwatch/sdk/api/items";
 import type { Detail } from "@yomiwatch/sdk/api/types";
+import { createCountdown } from "@yomiwatch/sdk/player/countdown";
 import { createHlsEngine } from "@yomiwatch/sdk/player/hlsAdapter";
 import { createAutoSkip, nextCard, skippable } from "@yomiwatch/sdk/player/segments";
 import { createPlayback, type Playback, type PlaybackApi } from "@yomiwatch/sdk/player/session";
+import { storage } from "@yomiwatch/sdk/storage";
 import { playHref } from "../browse/load";
 import { trackChoice } from "../household/languages";
 import { errorText, t } from "../i18n";
@@ -16,8 +19,19 @@ import { useSession } from "../state/session";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { canPlayHere } from "./caps";
+import { AUDIO_PANEL_ID, AudioPanel } from "./AudioPanel";
 import { Controls } from "./Controls";
-import { TrackMenu } from "./TrackMenu";
+import { AUTOPLAY_COUNTDOWN_S, NextEpisode, type NextFill } from "./NextEpisode";
+import {
+  KEY_AUTOPLAY,
+  KEY_SUBTITLE_BACKGROUND,
+  KEY_SUBTITLE_SIZE,
+  readSettings,
+  SETTINGS_PANEL_ID,
+  SettingsPanel,
+  type SubtitleBackground,
+  type SubtitleSize,
+} from "./SettingsPanel";
 
 export const HIDE_CONTROLS_MS = 3000;
 /** How long "Couldn't remember this choice" shows. */
@@ -84,6 +98,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   const startAt = Math.max(0, Math.floor(Number(untrack(() => search.t)) || 0));
   const profileId = session.profile()?.id ?? 0;
   const tv = session.tv;
+  const hideSpoilers = () => hidesSpoilers(session.profile());
 
   // ---- the item: one request, shared with the playback's start() ----
   const [detail, setDetail] = createSignal<Detail | null>(null);
@@ -100,8 +115,25 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     return itemReq;
   }
 
+  // ---- settings: per browser, like the TV per device; the speed starts at 1× ----
+  const stored = readSettings(storage);
+  const [subtitleSize, setSubtitleSize] = createSignal<SubtitleSize>(stored.subtitleSize);
+  const [subtitleBackground, setSubtitleBackground] = createSignal<SubtitleBackground>(stored.subtitleBackground);
+  const [autoplay, setAutoplay] = createSignal(stored.autoplay);
+  const [speed, setSpeed] = createSignal(1);
+
   let root: HTMLDivElement | undefined;
-  const video = (<video class="pl-video" playsinline />) as HTMLVideoElement;
+  const video = (
+    <video
+      class="pl-video"
+      classList={{
+        "pl-video--sub-small": subtitleSize() === "small",
+        "pl-video--sub-large": subtitleSize() === "large",
+        "pl-video--sub-box": subtitleBackground() === "box",
+      }}
+      playsinline
+    />
+  ) as HTMLVideoElement;
   const playback = props.makePlayback(video, { ...tv, item: loadItem }, profileId);
   const kind = () => playback.state().kind;
 
@@ -160,15 +192,36 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   }
   const seekBy = (delta: number) => seekTo(playback.position() + delta);
 
+  // ---- panels: one at a time ----
+  const [panel, setPanel] = createSignal<"audio" | "settings" | null>(null);
+  const panelButton = (p: "audio" | "settings") => root?.querySelector<HTMLElement>(`[aria-controls="${p === "audio" ? AUDIO_PANEL_ID : SETTINGS_PANEL_ID}"]`);
+  /** Like the TV: on the chosen audio track, or the first setting (Subtitle size, never the Autoplay switch). */
+  function focusInPanel(p: "audio" | "settings"): void {
+    const el = root?.querySelector<HTMLElement>(`#${p === "audio" ? AUDIO_PANEL_ID : SETTINGS_PANEL_ID}`);
+    const chosen = p === "audio" ? el?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') : null;
+    (chosen ?? el?.querySelector<HTMLElement>("button"))?.focus();
+  }
+  function openPanel(p: "audio" | "settings"): void {
+    setPanel(p);
+    focusInPanel(p);
+  }
+  /** Closes the open panel; focus goes back to its button. */
+  function closePanel(): void {
+    const was = panel();
+    if (!was) return;
+    setPanel(null);
+    panelButton(was)?.focus();
+  }
+  const togglePanel = (p: "audio" | "settings") => (panel() === p ? closePanel() : openPanel(p));
+
   // ---- controls visibility ----
-  const [menuOpen, setMenuOpen] = createSignal(false);
   const [visible, setVisible] = createSignal(true);
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   function showControls(): void {
     setVisible(true);
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
-      if (kind() === "playing" && !menuOpen() && scrub() === null) setVisible(false);
+      if (kind() === "playing" && !panel() && scrub() === null) setVisible(false);
     }, HIDE_CONTROLS_MS);
   }
   onCleanup(() => clearTimeout(hideTimer));
@@ -232,6 +285,9 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     const d = playback.decision();
     return d && d.subtitle ? d.subtitleIndex : null;
   };
+  // Whether the title has a choice of its own on the server (what "Use profile default" undoes).
+  const [ownChoice, setOwnChoice] = createSignal<boolean | null>(null);
+  const hasOwnChoice = () => ownChoice() ?? detail()?.tracks?.source === "title";
   function chooseTracks(audio: number | null, sub: number | null): void {
     const k = kind();
     if (k !== "playing" && k !== "paused" && k !== "ended") return; // the session ignores it then
@@ -241,10 +297,43 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     // Remembered for this title on the server, in the background: playback never waits for it.
     const choice = trackChoice(detail(), audio, sub);
     // Signed out: the session takes over; anything else is a short notice.
-    if (choice)
-      tv.trackChoice(itemId, choice).catch((e: unknown) => {
-        if (!session.handleAuthError(e)) showNotice(t("tracks.choiceNotSaved"));
-      });
+    if (choice) {
+      setOwnChoice(true);
+      tv.trackChoice(itemId, choice).catch(choiceFailed);
+    }
+  }
+  function choiceFailed(e: unknown): void {
+    if (!session.handleAuthError(e)) showNotice(t("tracks.choiceNotSaved"));
+  }
+  let resetting = false;
+  /** "Use profile default": forget the title's choice, then play the tracks the server picks now. */
+  async function resetTracks(): Promise<void> {
+    if (resetting) return;
+    resetting = true;
+    try {
+      await tv.clearTrackChoice(itemId);
+    } catch (e) {
+      choiceFailed(e);
+      resetting = false;
+      return;
+    }
+    setOwnChoice(false); // the server no longer has a choice for the title
+    try {
+      const d = await tv.item(itemId);
+      setDetail(d);
+      const tr = d.tracks;
+      const k = kind();
+      if (tr && (k === "playing" || k === "paused" || k === "ended") && (tr.audioIndex !== currentAudio() || tr.subtitleIndex !== currentSub())) {
+        setPending({ audio: tr.audioIndex, sub: tr.subtitleIndex });
+        void playback.changeTracks(tr.audioIndex, tr.subtitleIndex);
+      }
+    } catch (e) {
+      choiceFailed(e);
+    } finally {
+      resetting = false;
+      // The button is gone and the reloaded tracks are new elements: keep the focus in the panel.
+      if (panel() === "audio") focusInPanel("audio");
+    }
   }
   const [notice, setNotice] = createSignal<string | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -260,25 +349,54 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     const d = detail();
     return d?.kind === "episode" ? (d.nextEpisode ?? null) : null;
   };
-  // countdownAt, not showAt: the web app has no countdown, so Next appears when it would start (credits start if certain, else 30 s before the end).
+  // The card shows from showAt (the credits start), the autoplay fill from countdownAt. At the end
+  // the position may stop just short of the duration: ended counts as past both.
+  const card = () => nextCard(detail()?.segments, dur());
   const showNext = createMemo(() => {
     const k = kind();
-    return !!nextItem() && dur() > 0 && pos() >= nextCard(detail()?.segments, dur()).countdownAt && (k === "playing" || k === "paused" || k === "ended");
+    return !!nextItem() && dur() > 0 && (k === "ended" || ((k === "playing" || k === "paused") && pos() >= card().showAt));
   });
+  // Past countdownAt, whatever the state: loading or retrying there freezes the fill, it does not reset it.
+  const pastCountdownAt = createMemo(() => !!nextItem() && dur() > 0 && (kind() === "ended" || pos() >= card().countdownAt));
+  const countdownOn = createMemo(() => showNext() && pastCountdownAt());
   // A certain recap is skipped by itself; when the viewer goes back into it, it plays (no button).
   const skip = createMemo(() => {
     const s = skippable(detail()?.segments, pos(), dur());
     return s?.kind === "recap" && s.auto ? undefined : s;
   });
+  // Autoplay: the Next button fills (a CSS animation) while this countdown runs; full = the next episode.
+  const countdown = createCountdown({ durationMs: AUTOPLAY_COUNTDOWN_S * 1000, onDone: () => playNext() });
+  onCleanup(() => countdown.reset());
+  const [fill, setFill] = createSignal<NextFill | null>(null);
+  // Said once to screen readers when the fill starts from empty (not again on every resume).
+  const [announce, setAnnounce] = createSignal("");
+  createEffect(() => {
+    // Seeking back before countdownAt, or autoplay off: back to empty, no fill.
+    if (!pastCountdownAt() || !autoplay()) {
+      countdown.reset();
+      setFill(null);
+      setAnnounce("");
+      return;
+    }
+    // It runs only while playing or ended and no panel is open (the card is hidden then); paused,
+    // loading or retrying freeze it where it is, and it resumes from there.
+    const k = kind();
+    if ((k === "playing" || k === "ended") && !panel()) countdown.run();
+    else countdown.pause();
+    setFill({ progress: countdown.progress(), running: countdown.running() });
+    if (countdown.running() && !untrack(announce)) setAnnounce(t("player.next.announce", { n: AUTOPLAY_COUNTDOWN_S }));
+  });
+  let leaving = false;
   function playNext(): void {
     const n = nextItem();
-    if (!n) return;
+    if (!n || leaving) return;
+    leaving = true;
     stopOnce();
     navigate(playHref(n, resumeAt(n.progress)), { replace: true });
   }
   const skipProp = () => {
     const s = skip();
-    if (!s || showNext()) return undefined;
+    if (!s || showNext() || panel()) return undefined; // the card and the panel sit where the button is
     return { kind: s.kind as "intro" | "recap", onSkip: () => seekTo(s.endS ?? dur()) };
   };
   function exit(): void {
@@ -292,10 +410,10 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   createEffect(
     on(playback.state, (s) => {
       if (s.kind === "ended") {
-        if (nextItem()) playNext();
-        else exit();
+        // With a next episode the card stays: autoplay finishes its fill, else it waits for a click.
+        if (!nextItem()) exit();
       } else if (s.kind === "failed") {
-        setMenuOpen(false);
+        setPanel(null);
         if (errorCode() !== null) return; // shown in place
         // Signed out, or the profile session is gone: the session takes over and
         // brings the viewer back here, at this point, afterwards.
@@ -317,8 +435,8 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     showControls();
     if (e.key === "Escape") {
       e.preventDefault();
-      if (document.fullscreenElement) exitFullscreen();
-      else if (menuOpen()) setMenuOpen(false);
+      if (panel()) closePanel();
+      else if (document.fullscreenElement) exitFullscreen();
       else exit();
       return;
     }
@@ -332,6 +450,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
         break;
       case "ArrowLeft":
       case "ArrowRight":
+        if (target?.closest(".pl-panel")) return; // in a panel the arrows are not for the video
         e.preventDefault();
         seekBy(e.key === "ArrowLeft" ? -SEEK_KEY_S : SEEK_KEY_S);
         return;
@@ -354,11 +473,11 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   window.addEventListener("keydown", onKey);
   onCleanup(() => window.removeEventListener("keydown", onKey));
 
-  /** A click on the picture: shows the controls when hidden, else closes the menu or (mouse) pauses. */
+  /** A click on the picture: shows the controls when hidden, else closes the panel or (mouse) pauses. */
   function onPictureClick(): void {
     if (!visible()) return showControls();
-    if (menuOpen()) {
-      setMenuOpen(false);
+    if (panel()) {
+      closePanel();
       return showControls();
     }
     if (window.matchMedia?.("(pointer: coarse)").matches) {
@@ -425,8 +544,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
             playing={kind() === "playing" || kind() === "loading"}
             muted={muted()}
             fullscreen={fullscreen()}
-            menuOpen={menuOpen()}
-            showNext={showNext()}
+            panel={panel()}
             skip={skipProp()}
             onBack={exit}
             onPlayPause={() => playback.togglePause()}
@@ -435,18 +553,43 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
             onSeek={seekTo}
             onMute={toggleMute}
             onFullscreen={toggleFullscreen}
-            onMenu={() => setMenuOpen((o) => !o)}
-            onNext={playNext}
+            onPanel={togglePanel}
           >
-            <Show when={menuOpen()}>
-              <TrackMenu
+            <Show when={panel() === "audio"}>
+              <AudioPanel
                 audio={detail()?.audio ?? []}
                 subtitles={detail()?.subtitles ?? []}
                 audioIndex={currentAudio()}
                 subtitleIndex={currentSub()}
                 onAudio={(a) => chooseTracks(a, currentSub())}
                 onSubtitle={(s) => chooseTracks(currentAudio(), s)}
-                quality={playback.decision()?.quality ?? null}
+                onReset={hasOwnChoice() ? () => void resetTracks() : undefined}
+              />
+            </Show>
+            <Show when={panel() === "settings"}>
+              <SettingsPanel
+                decision={playback.decision()}
+                subtitleSize={subtitleSize()}
+                subtitleBackground={subtitleBackground()}
+                speed={speed()}
+                autoplay={autoplay()}
+                onSubtitleSize={(v) => {
+                  setSubtitleSize(v);
+                  storage.set(KEY_SUBTITLE_SIZE, v);
+                }}
+                onSubtitleBackground={(v) => {
+                  setSubtitleBackground(v);
+                  storage.set(KEY_SUBTITLE_BACKGROUND, v);
+                }}
+                onSpeed={(r) => {
+                  setSpeed(r);
+                  video.defaultPlaybackRate = r; // survives the reload of a new session
+                  video.playbackRate = r;
+                }}
+                onAutoplay={(v) => {
+                  setAutoplay(v);
+                  storage.set(KEY_AUTOPLAY, v ? "on" : "off");
+                }}
               />
             </Show>
           </Controls>
@@ -464,6 +607,22 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
           </div>
         )}
       </Show>
+
+      {/* Outside the controls: stays while they hide. */}
+      <Show when={showNext() && !panel() && nextItem()}>
+        {(n) => (
+          <NextEpisode
+            item={n()}
+            stillUrl={imageUrl(tv, n().images.still, spoilerHidden(n(), hideSpoilers()) ? 248 : 960)}
+            spoiler={spoilerHidden(n(), hideSpoilers())}
+            fill={autoplay() && countdownOn() ? fill() : null}
+            onPlay={playNext}
+          />
+        )}
+      </Show>
+      <div class="sr-only" role="status" data-testid="pl-next-announce">
+        {announce()}
+      </div>
     </div>
   );
 }

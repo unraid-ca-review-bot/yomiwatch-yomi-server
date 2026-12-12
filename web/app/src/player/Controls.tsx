@@ -1,10 +1,12 @@
 // The player's overlay: top bar (back, title, cast), transport (10 s back,
 // play/pause, 30 s forward), seek bar with elapsed and remaining time, and
-// the volume, next episode, audio & subtitles and fullscreen buttons. Pure
+// the volume, audio & subtitles, settings and fullscreen buttons. Pure
 // view: every action is a callback. One set of elements; player.css lays it
 // out for desktop or a phone (landscape).
 import { Show, type JSX } from "solid-js";
 import { t } from "../i18n";
+import { AUDIO_PANEL_ID } from "./AudioPanel";
+import { SETTINGS_PANEL_ID } from "./SettingsPanel";
 import { Meta } from "../ui/Meta";
 
 const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
@@ -29,8 +31,8 @@ export interface ControlsProps {
   playing: boolean;
   muted: boolean;
   fullscreen: boolean;
-  menuOpen: boolean;
-  showNext: boolean;
+  /** The open panel; one at a time. */
+  panel: "audio" | "settings" | null;
   /** Skip intro / recap button while the position is in one. */
   skip?: { kind: "intro" | "recap"; onSkip: () => void };
   onBack: () => void;
@@ -42,9 +44,9 @@ export interface ControlsProps {
   onSeek: (s: number) => void;
   onMute: () => void;
   onFullscreen: () => void;
-  onMenu: () => void;
-  onNext: () => void;
-  /** The open track menu. */
+  /** Opens the panel, or closes it when it is open. */
+  onPanel: (p: "audio" | "settings") => void;
+  /** The open panel. */
   children?: JSX.Element;
 }
 
@@ -121,28 +123,33 @@ export function Controls(props: ControlsProps): JSX.Element {
         </svg>
       </button>
 
-      <Show when={props.showNext}>
-        <button type="button" class="pl-next" onClick={() => props.onNext()}>
-          {t("player.next")}
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M6 5l9 7-9 7z" />
-            <path d="M18 5v14" />
-          </svg>
-        </button>
-      </Show>
-
       <button
         type="button"
         class="pl-btn pl-tracks"
-        classList={{ "pl-btn-on": props.menuOpen }}
+        classList={{ "pl-btn-on": props.panel === "audio" }}
         aria-label={t("player.audioSubtitles")}
-        aria-expanded={props.menuOpen}
-        aria-controls="pl-tracks"
-        onClick={() => props.onMenu()}
+        aria-expanded={props.panel === "audio"}
+        aria-controls={AUDIO_PANEL_ID}
+        onClick={() => props.onPanel("audio")}
       >
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <rect x="3" y="5" width="18" height="14" rx="2" />
           <path d="M7 13h4M13 13h4M7 16h7" />
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="pl-btn pl-settings"
+        classList={{ "pl-btn-on": props.panel === "settings" }}
+        aria-label={t("player.settings")}
+        aria-expanded={props.panel === "settings"}
+        aria-controls={SETTINGS_PANEL_ID}
+        onClick={() => props.onPanel("settings")}
+      >
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
         </svg>
       </button>
 

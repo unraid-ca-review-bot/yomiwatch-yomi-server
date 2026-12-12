@@ -9,6 +9,8 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 - **See an episode's or movie's segments in the admin screen.** Episodes show which segments they have; open one, or look at a movie's file, for the times, what the TV skips and what each source found (Admin → Movies or Series → a title).
 - **Yomi finds intros, recaps and credits in the audio.** For episodes, Yomi now compares the audio of the episodes of a season to find intros, recaps and credits that the chapters and TheIntroDB don't have, and to confirm times TheIntroDB isn't sure about; see Admin → Settings → Segments (Audio analysis). The first run takes a while and pauses while someone watches. A time Yomi is sure about now also wins over an unsure one from a source higher in the list.
+- **The web player has the TV's menus.** Audio & subtitles shows the details of each track and Use profile default; the new Settings menu has subtitle size, subtitle background (no black box by default), playback speed, autoplay and playback info.
+- **Autoplay in the web player.** At the end of an episode a card shows the next one, and the Next episode button moved from the control bar to that card; with autoplay on (Settings) its button fills up and the next episode starts when it is full, with autoplay off the player waits at the end instead of moving on.
 
 ### Changes & Improvements
 

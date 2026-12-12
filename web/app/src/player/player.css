@@ -27,6 +27,37 @@
   background: #000;
 }
 
+/* Subtitles: white with a dark outline, no background (Subtitle background: None);
+   a box behind them for Box. Sizes relative to the picture, as the TV's 36/48/60 px
+   at 1080p: min() of the height and the width keeps them so in a letterboxed window.
+   The outline is in em, so it grows with the text (2px at 48px). */
+.pl-video::cue {
+  font-size: max(12px, min(4.444vh, 2.5vw));
+  line-height: 1.25;
+  color: #fff;
+  background: transparent;
+  text-shadow:
+    -0.04em -0.04em 0 #000,
+    0.04em -0.04em 0 #000,
+    -0.04em 0.04em 0 #000,
+    0.04em 0.04em 0 #000,
+    0 0 0.08em rgba(0, 0, 0, 0.9),
+    0 0.04em 0.12em rgba(0, 0, 0, 0.6);
+}
+
+.pl-video--sub-small::cue {
+  font-size: max(12px, min(3.333vh, 1.875vw));
+}
+
+.pl-video--sub-large::cue {
+  font-size: max(12px, min(5.556vh, 3.125vw));
+}
+
+.pl-video--sub-box::cue {
+  background: rgba(0, 0, 0, 0.6);
+  text-shadow: none;
+}
+
 /* Subtitles are drawn by the browser at the bottom of the video, which is where
    the controls sit. While the controls show, lift them above the bar. Only the
    WebKit/Blink pseudo-element can be moved; Firefox keeps its own position. */
@@ -66,7 +97,7 @@
     "top top top top top top"
     ". . . . . ."
     "seek seek seek seek seek seek"
-    "transport volume . next tracks full";
+    "transport volume . tracks settings full";
   column-gap: 8px;
   row-gap: 14px;
   padding: max(24px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom))
@@ -153,9 +184,10 @@
 }
 
 .pl-btn:focus-visible,
-.pl-next:focus-visible,
+.pl-nextcard-button:focus-visible,
 .pl-skipseg:focus-visible,
-.pl-option:focus-visible {
+.pl-option:focus-visible,
+.pl-setting:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -214,24 +246,6 @@
   align-self: center;
 }
 
-.pl-next {
-  grid-area: next;
-  align-self: center;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-  border: 0;
-  border-radius: 999px;
-  height: 44px;
-  padding: 0 16px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-
 .pl-skipseg {
   position: absolute;
   z-index: 1;
@@ -251,6 +265,11 @@
 
 .pl-tracks {
   grid-area: tracks;
+  align-self: center;
+}
+
+.pl-settings {
+  grid-area: settings;
   align-self: center;
 }
 
@@ -349,41 +368,42 @@
   stroke-width: 3;
 }
 
-/* ---- audio & subtitles menu ---- */
+/* ---- the panels: Audio & subtitles, Settings (like the TV's, on the right) ---- */
 
-.pl-menu {
+/* Above the control bar, so its buttons stay reachable to close the panel. */
+.pl-panel {
   position: absolute;
+  top: max(24px, env(safe-area-inset-top));
   right: max(32px, env(safe-area-inset-right));
   bottom: 120px;
-  width: 320px;
-  max-height: calc(100% - 200px);
+  width: 360px;
   overflow-y: auto;
-  background: rgba(21, 24, 30, 0.96);
+  background: rgba(11, 13, 16, 0.96);
   border-radius: 14px;
-  padding: 8px;
+  padding: 18px 10px 12px;
   display: flex;
   flex-direction: column;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
 }
 
-.pl-menu > div[role="group"] {
+.pl-panel-title {
+  margin: 0;
+  padding: 0 12px 6px;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.pl-panel-group {
   display: flex;
   flex-direction: column;
 }
 
-.pl-menu-head {
-  padding: 12px 12px 6px;
+.pl-panel-head {
+  padding: 16px 12px 6px;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: #a3a8b3;
-}
-
-.pl-menu-note {
-  margin: 0;
-  padding: 4px 12px 10px;
-  font-size: 14px;
-  color: #d4d7de;
 }
 
 .pl-option {
@@ -395,11 +415,12 @@
   border: 0;
   border-radius: 8px;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 6px 12px;
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
+  flex: 0 0 auto;
 }
 
 @media (hover: hover) {
@@ -418,10 +439,256 @@
   }
 }
 
+.pl-option-reset {
+  margin-top: 12px;
+}
+
 .pl-check {
   width: 18px;
+  flex: 0 0 auto;
   display: flex;
   color: var(--accent);
+}
+
+.pl-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pl-option-label {
+  font-weight: 600;
+}
+
+.pl-option-detail {
+  font-size: 13px;
+  color: #a3a8b3;
+}
+
+.pl-setting {
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  background: transparent;
+  color: #f3f4f6;
+  border: 0;
+  border-radius: 8px;
+  min-height: 48px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.pl-setting-static {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  button.pl-setting:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+}
+
+.pl-setting-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pl-setting-value {
+  margin-left: auto;
+  color: #a3a8b3;
+  text-align: right;
+}
+
+.pl-chevron {
+  flex: 0 0 auto;
+  color: #a3a8b3;
+}
+
+.pl-switch {
+  margin-left: auto;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: #3a3f4a;
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.pl-switch-knob {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #f3f4f6;
+  transition: transform 0.15s;
+}
+
+.pl-switch-on {
+  background: var(--accent);
+}
+
+.pl-switch-on .pl-switch-knob {
+  transform: translateX(16px);
+  background: #0b0d10;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-switch-knob {
+    transition: none;
+  }
+}
+
+.pl-info {
+  margin: 14px 2px 0;
+  padding: 0 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.pl-info .pl-panel-head {
+  padding-left: 0;
+}
+
+.pl-info-grid {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  row-gap: 6px;
+  column-gap: 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #e5e7eb;
+}
+
+.pl-info-key {
+  color: #a3a8b3;
+}
+
+/* ---- next episode ---- */
+
+/* Bottom right, above the control bar; outside the controls, so it stays while they hide. */
+.pl-nextcard {
+  position: absolute;
+  z-index: 1;
+  right: max(32px, env(safe-area-inset-right));
+  bottom: 120px;
+  width: 280px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(11, 13, 16, 0.92);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+.pl-nextcard-still {
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #1a1d23;
+}
+
+.pl-nextcard-still > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Hide spoilers: the still blurred, scaled up so the blur's soft edges stay outside the card. */
+.pl-nextcard-still--spoiler > img {
+  filter: blur(10px);
+  transform: scale(1.15);
+}
+
+.pl-nextcard-se {
+  font-size: 13px;
+  color: #a3a8b3;
+  margin-top: 2px;
+}
+
+.pl-nextcard-title {
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* position + overflow: the frame of the fill. */
+.pl-nextcard-button {
+  position: relative;
+  overflow: hidden;
+  align-self: flex-start;
+  margin-top: 4px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  height: 44px;
+  padding: 0 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/*
+ * Autoplay fill, as on the TV: white with dark text, revealed from the left over the countdown.
+ * Two opposite translations (the clip box slides in, its content slides back) keep the text in
+ * place while the visible part grows: transforms only, composited. Duration, delay (-progress)
+ * and play state come as custom properties through the CSSOM (no style attribute: CSP); the
+ * inner layer uses the same ones, so both stay in step.
+ */
+.pl-nextcard-fill,
+.pl-nextcard-fill-text {
+  position: absolute;
+  inset: 0;
+  animation-duration: var(--pl-fill-duration, 10s);
+  animation-delay: var(--pl-fill-delay, 0s);
+  animation-play-state: var(--pl-fill-state, running);
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  will-change: transform;
+}
+
+.pl-nextcard-fill {
+  overflow: hidden;
+  animation-name: pl-next-fill;
+}
+
+.pl-nextcard-fill-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  color: #0b0d10;
+  animation-name: pl-next-fill-text;
+}
+
+@keyframes pl-next-fill {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes pl-next-fill-text {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 
 /* ---- error, unsupported browser ---- */
@@ -453,14 +720,13 @@
   }
 
   .pl-ui {
-    grid-template-rows: auto 1fr auto 1fr auto auto;
+    grid-template-rows: auto 1fr auto 1fr auto;
     grid-template-areas:
-      "top top top top top tracks"
+      "top top top top tracks settings"
       ". . . . . ."
       "transport transport transport transport transport transport"
       ". . . . . ."
-      "seek seek seek seek seek seek"
-      ". . . next next next";
+      "seek seek seek seek seek seek";
     row-gap: 10px;
     padding: max(16px, env(safe-area-inset-top)) max(52px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom))
       max(52px, env(safe-area-inset-left));
@@ -493,7 +759,8 @@
     display: flex;
   }
 
-  .pl-tracks {
+  .pl-tracks,
+  .pl-settings {
     align-self: center;
   }
 
@@ -528,28 +795,39 @@
     gap: 12px;
   }
 
-  .pl-next {
-    justify-self: end;
-    font-size: 13px;
-    padding: 0 14px;
-    background: rgba(255, 255, 255, 0.14);
+  .pl-nextcard {
+    right: max(52px, env(safe-area-inset-right));
+    bottom: max(72px, env(safe-area-inset-bottom));
+    width: 200px;
+    padding: 12px;
+    gap: 6px;
   }
 
-  .pl-menu {
+  .pl-nextcard-title {
+    font-size: 14px;
+  }
+
+  .pl-nextcard-button {
+    font-size: 14px;
+    height: 38px;
+  }
+
+  /* Below the top row, where the panel buttons are on a phone. */
+  .pl-panel {
     top: max(68px, env(safe-area-inset-top));
-    bottom: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
     right: max(52px, env(safe-area-inset-right));
-    width: min(320px, calc(100% - 32px));
-    max-height: calc(100% - 84px);
+    width: min(340px, calc(100% - 32px));
   }
 }
 
 /* Hover only where there is a real pointer: no sticky hover after a tap. */
 @media (hover: hover) {
-  .pl-next:hover {
-    background: rgba(255, 255, 255, 0.22);
+  .pl-nextcard-button:hover {
+    background: rgba(255, 255, 255, 0.24);
   }
-  .pl-tracks:hover {
+  .pl-tracks:hover,
+  .pl-settings:hover {
     background: rgba(255, 255, 255, 0.08);
   }
 }
