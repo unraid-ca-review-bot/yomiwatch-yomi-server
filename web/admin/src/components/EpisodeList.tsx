@@ -14,20 +14,19 @@ import type { TitleEpisode, TitleSeason } from "../api/types";
 import { serverNow } from "../clock";
 import { t } from "../i18n";
 import { addedText, qualityLabels, runtimeText } from "../mediaFormat";
-import { formatDuration, formatSize, languageShort, mainFile } from "../titleFormat";
+import { languageShort, mainFile } from "../titleFormat";
 import type { SubtitleActions, SyncSubtitles } from "../subtitleActions";
 import type { SubtitleResult } from "../subtitleResult";
 import Badge from "./Badge";
+import FileFacts from "./FileFacts";
 import FoldedLanguages, { MAX_CHIPS } from "./FoldedLanguages";
 import Icon from "./Icon";
 import MenuButton, { type MenuItem } from "./MenuButton";
 import Meta from "./Meta";
-import SegmentsBlock, { kindLabel, segmentKinds } from "./SegmentsBlock";
-import SubtitleList from "./SubtitleList";
+import { kindLabel, segmentKinds } from "./SegmentsBlock";
 import SubtitleChip from "./SubtitleChip";
 import SubtitleResultLine from "./SubtitleResultLine";
 import Spinner from "./Spinner";
-import { AudioMeta, PictureMeta, SubtitleMeta } from "./TrackMeta";
 
 /** "E1, Pilot": the episode as plain text, for labels. */
 function episodeLabel(e: TitleEpisode): string {
@@ -102,56 +101,7 @@ function EpisodePanel(props: SubProps & { episode: TitleEpisode; id: string }) {
                 <span class="title-chip title-chip-sm">{t("title.playable")}</span>
               </Show>
             </div>
-            <Show when={file().problem === ""} fallback={<p class="title-file-problem">{t("title.problem", { problem: file().problem })}</p>}>
-              <dl class="title-facts-panel title-facts-small">
-                <div>
-                  <dt>{t("title.facts.picture")}</dt>
-                  <dd>
-                    <PictureMeta video={file().video} />
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t("title.facts.durationSize")}</dt>
-                  <dd>
-                    <Meta lead parts={[file().durationS > 0 && formatDuration(file().durationS), formatSize(file().size)]} />
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t("title.audio")}</dt>
-                  <dd>
-                    <Show when={file().audio.length > 0} fallback={t("title.none")}>
-                      <ul class="title-facts-list">
-                        <For each={file().audio}>
-                          {(a) => (
-                            <li>
-                              <AudioMeta track={a} />
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </Show>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t("title.subtitles")}</dt>
-                  <dd>
-                    <Show when={file().subtitles.length > 0} fallback={t("title.none")}>
-                      <ul class="title-facts-list">
-                        <For each={file().subtitles}>
-                          {(s) => (
-                            <li>
-                              <SubtitleMeta track={s} />
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </Show>
-                  </dd>
-                </div>
-              </dl>
-              <SubtitleList file={file()} wanted={props.wanted} embedded={false} actions={props.actions} busy={props.busy} quiet />
-              <Show when={file().segments}>{(seg) => <SegmentsBlock segments={seg()} />}</Show>
-            </Show>
+            <FileFacts file={file()} wanted={props.wanted} actions={props.actions} busy={props.busy} />
           </>
         )}
       </Show>

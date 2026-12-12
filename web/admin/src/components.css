@@ -3625,12 +3625,6 @@
   gap: 2px;
 }
 
-.title-tracks-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px 40px;
-}
-
 .title-tracks-col {
   flex: 1 1 260px;
   min-width: 0;

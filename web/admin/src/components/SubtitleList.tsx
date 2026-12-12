@@ -18,7 +18,7 @@ export interface SubtitleListProps {
   file: TitleFile;
   /** The wanted languages, to explain the ones without a subtitle. */
   wanted: string[];
-  /** Also list the embedded tracks (the movie file card does; the episode panel shows them in its facts). */
+  /** Also list the embedded tracks (FileFacts shows them in its facts instead). */
   embedded: boolean;
   actions?: SubtitleActions;
   busy?: boolean;

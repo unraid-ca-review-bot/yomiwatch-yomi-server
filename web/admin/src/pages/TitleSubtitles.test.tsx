@@ -96,10 +96,10 @@ describe("subtitles on the movie page", () => {
     ];
     start();
     await screen.findByRole("heading", { level: 1, name: "Dune" });
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Show all 5 subtitles" }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Show all 4 subtitles" }));
+    // The embedded track is in the facts, as in an episode's panel.
     const rows = [...document.querySelectorAll(".title-sub")].map((r) => r.textContent);
     expect(rows).toEqual([
-      expect.stringContaining("English, embedded"),
       expect.stringMatching(/Dutch, downloadedsynced, \+2\.4 sTry another/),
       expect.stringMatching(/English, separate filenot checked/),
       expect.stringMatching(/German, correctedsynced, 25→23\.976 and \+1\.2 sTry another/),
@@ -113,7 +113,6 @@ describe("subtitles on the movie page", () => {
     start();
     await screen.findByRole("heading", { level: 1, name: "Dune" });
     const text = document.querySelector(".title-subs")!.textContent!;
-    expect(text).toContain("ingebouwd");
     expect(text).toContain("afgewezen");
     expect(text).toContain("los bestand");
     expect(text).toContain("niet gecontroleerd");

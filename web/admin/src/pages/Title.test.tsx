@@ -119,12 +119,10 @@ describe("Title", () => {
     expect(screen.getByText("Plays on TV")).toBeTruthy();
     const open = screen.getByText("f2.mkv").closest("li")!;
     expect(within(open).getByText("/media/films/")).toBeTruthy();
-    expect(within(open).getByText(meta("3840 × 2160", "HDR10"))).toBeTruthy();
-    expect(within(open).getByText("HEVC")).toBeTruthy();
-    expect(within(open).getByText("58.2 GB")).toBeTruthy();
-    expect(within(open).getByText("E-AC-3 5.1")).toBeTruthy();
-    expect(within(open).getAllByText("English").length).toBe(2);
-    expect(within(open).getByText(t("title.default"))).toBeTruthy();
+    // The same details as an episode's panel.
+    expect(within(open).getByText(meta("3840 × 2160", "HDR10", "HEVC"))).toBeTruthy();
+    expect(within(open).getByText("58.2 GB", { exact: false })).toBeTruthy();
+    expect(within(open).getByText(meta("English", "E-AC-3 5.1"))).toBeTruthy();
     expect(within(open).queryByRole("button", { name: /tracks/ })).toBeNull();
 
     const closed = screen.getByText("f1.mkv").closest("li")!;
@@ -243,7 +241,7 @@ describe("Title", () => {
     expect(row.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("/media/films/f10.mkv")).toBeTruthy();
     expect(screen.getByText("Plays on TV")).toBeTruthy();
-    expect(screen.getByText(meta("3840 × 2160", "HDR10"))).toBeTruthy();
+    expect(screen.getByText(meta("3840 × 2160", "HDR10", "HEVC"))).toBeTruthy();
     expect(screen.getByText("58.2 GB", { exact: false })).toBeTruthy();
     expect(screen.getByText(meta("English", "E-AC-3 5.1"))).toBeTruthy();
     expect(screen.getByText(meta("Dutch", "AAC 2.0"))).toBeTruthy();
