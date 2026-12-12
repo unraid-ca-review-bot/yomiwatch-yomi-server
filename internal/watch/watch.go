@@ -1,0 +1,311 @@
+// Package watch watches the folders of the libraries and asks for a scan of
+// a library once its folders have been quiet for a while.
+package watch
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+)
+
+// Library is a library to watch.
+type Library struct {
+	ID   int64
+	Path string
+}
+
+// Options tune the timing; zero values take the defaults.
+type Options struct {
+	Quiet   time.Duration // 0: 30 s
+	MaxWait time.Duration // 0: 5 min
+	Reload  time.Duration // 0: 15 min; also reloads on Reload()
+}
+
+type pending struct{ first, last time.Time }
+
+// Watcher watches library folders. All state belongs to Run's goroutine.
+type Watcher struct {
+	libraries func(ctx context.Context) ([]Library, error)
+	scan      func(ctx context.Context, id int64) (busy bool)
+	log       *slog.Logger
+	o         Options
+	reload    chan struct{}
+
+	fsw     *fsnotify.Watcher
+	libs    []Library
+	dirs    map[int64]map[string]bool // watched folders per library
+	changed map[int64]*pending
+	loaded  bool
+}
+
+// New returns a watcher. scan returns true when the library was busy (already
+// being scanned): it is then due again after Quiet.
+func New(libraries func(ctx context.Context) ([]Library, error), scan func(ctx context.Context, id int64) (busy bool), log *slog.Logger, o Options) *Watcher {
+	if o.Quiet == 0 {
+		o.Quiet = 30 * time.Second
+	}
+	if o.MaxWait == 0 {
+		o.MaxWait = 5 * time.Minute
+	}
+	if o.Reload == 0 {
+		o.Reload = 15 * time.Minute
+	}
+	return &Watcher{
+		libraries: libraries,
+		scan:      scan,
+		log:       log,
+		o:         o,
+		reload:    make(chan struct{}, 1),
+		dirs:      map[int64]map[string]bool{},
+		changed:   map[int64]*pending{},
+	}
+}
+
+// Reload makes Run reload the libraries and their watches. It does not block
+// and coalesces.
+func (w *Watcher) Reload() {
+	select {
+	case w.reload <- struct{}{}:
+	default:
+	}
+}
+
+// Run watches until ctx is done.
+func (w *Watcher) Run(ctx context.Context) {
+	fsw, err := fsnotify.NewWatcher()
+	if err != nil {
+		w.log.Warn("library watcher could not start; libraries are scanned every 15 minutes", "err", err)
+		<-ctx.Done()
+		return
+	}
+	defer fsw.Close()
+	w.fsw = fsw
+
+	tick := time.NewTicker(w.o.Reload)
+	defer tick.Stop()
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
+
+	w.load(ctx)
+	for ctx.Err() == nil {
+		w.arm(timer)
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-fsw.Events:
+			if !ok {
+				return
+			}
+			w.event(ev)
+		case err, ok := <-fsw.Errors:
+			if !ok {
+				return
+			}
+			if errors.Is(err, fsnotify.ErrEventOverflow) {
+				now := time.Now()
+				for _, l := range w.libs {
+					w.mark(l.ID, now)
+				}
+			} else {
+				w.log.Debug("watch error", "err", err)
+			}
+		case <-w.reload:
+			w.load(ctx)
+		case <-tick.C:
+			w.load(ctx)
+		case <-timer.C:
+			w.scanDue(ctx)
+		}
+	}
+}
+
+// arm sets the timer to the earliest due time.
+func (w *Watcher) arm(t *time.Timer) {
+	var next time.Time
+	for _, p := range w.changed {
+		if d := w.due(p); next.IsZero() || d.Before(next) {
+			next = d
+		}
+	}
+	if next.IsZero() {
+		t.Stop()
+		return
+	}
+	t.Reset(max(time.Until(next), 0))
+}
+
+func (w *Watcher) due(p *pending) time.Time {
+	return minTime(p.last.Add(w.o.Quiet), p.first.Add(w.o.MaxWait))
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+func (w *Watcher) mark(id int64, now time.Time) {
+	if p := w.changed[id]; p != nil {
+		p.last = now
+		return
+	}
+	w.changed[id] = &pending{first: now, last: now}
+}
+
+// scanDue scans the due libraries one at a time.
+func (w *Watcher) scanDue(ctx context.Context) {
+	for _, l := range w.libs {
+		p := w.changed[l.ID]
+		if p == nil || time.Now().Before(w.due(p)) {
+			continue
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		delete(w.changed, l.ID)
+		if w.scan(ctx, l.ID) {
+			w.mark(l.ID, time.Now())
+		}
+	}
+}
+
+// owner returns the library whose path is the longest prefix of name.
+func (w *Watcher) owner(name string) (Library, bool) {
+	var best Library
+	found := false
+	for _, l := range w.libs {
+		if name == l.Path || strings.HasPrefix(name, l.Path+string(filepath.Separator)) {
+			if !found || len(l.Path) > len(best.Path) {
+				best, found = l, true
+			}
+		}
+	}
+	return best, found
+}
+
+func (w *Watcher) event(ev fsnotify.Event) {
+	l, ok := w.owner(ev.Name)
+	if !ok {
+		return
+	}
+	w.mark(l.ID, time.Now())
+	if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
+		delete(w.dirs[l.ID], ev.Name)
+	}
+	if ev.Has(fsnotify.Create) {
+		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() {
+			if err := w.watchTree(l.ID, ev.Name); err != nil {
+				w.log.Debug("watching a new folder failed", "library", l.ID, "path", ev.Name, "err", err)
+			}
+		}
+	}
+}
+
+// watchTree watches root and every folder below it (no symlinks followed).
+func (w *Watcher) watchTree(id int64, root string) error {
+	var first error
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == root {
+				return err
+			}
+			if first == nil {
+				first = err
+			}
+			return fs.SkipDir
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if w.dirs[id][path] {
+			return nil
+		}
+		if err := w.fsw.Add(path); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return fs.SkipDir // gone again
+			}
+			first = err
+			return err
+		}
+		if w.dirs[id] == nil {
+			w.dirs[id] = map[string]bool{}
+		}
+		w.dirs[id][path] = true
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return first
+}
+
+// load reads the library list and brings the watches in line with it.
+func (w *Watcher) load(ctx context.Context) {
+	libs, err := w.libraries(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			w.log.Warn("loading the libraries to watch failed", "err", err)
+		}
+		return
+	}
+	keep := map[int64]string{}
+	for _, l := range libs {
+		keep[l.ID] = filepath.Clean(l.Path)
+	}
+	for id, dirs := range w.dirs {
+		if p, ok := keep[id]; ok && p == w.pathOf(id) {
+			continue
+		}
+		for d := range dirs {
+			_ = w.fsw.Remove(d)
+		}
+		delete(w.dirs, id)
+		delete(w.changed, id)
+	}
+	w.libs = w.libs[:0]
+	for _, l := range libs {
+		w.libs = append(w.libs, Library{ID: l.ID, Path: keep[l.ID]})
+	}
+	for id := range w.changed {
+		if _, ok := keep[id]; !ok {
+			delete(w.changed, id)
+		}
+	}
+	folders := 0
+	for _, l := range w.libs {
+		if err := w.watchTree(l.ID, l.Path); err != nil {
+			attrs := []any{"library", l.ID, "err", err}
+			if errors.Is(err, syscall.ENOSPC) {
+				attrs = append(attrs, "hint", "raise fs.inotify.max_user_watches on the host")
+			}
+			w.log.Warn("watching a library failed; it is scanned every 15 minutes", attrs...)
+		}
+		folders += len(w.dirs[l.ID])
+	}
+	if !w.loaded {
+		w.loaded = true
+		w.log.Info("library watcher started", "libraries", len(w.libs), "folders", folders)
+	} else {
+		w.log.Debug("library watcher reloaded", "libraries", len(w.libs), "folders", folders)
+	}
+}
+
+// pathOf returns the path the library had at the last load.
+func (w *Watcher) pathOf(id int64) string {
+	for _, l := range w.libs {
+		if l.ID == id {
+			return l.Path
+		}
+	}
+	return ""
+}
