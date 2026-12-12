@@ -3,12 +3,12 @@
 // scrolling inside, audio and subtitles side by side; it flips upward only when the room below is
 // small, and never over the page header. On a phone a bottom sheet (Dialog).
 // Keyboard: focus starts on the chosen track, Escape and the close button close and return to the
-// button, Tab out of the panel closes it. The player has its own menu (TrackMenu); the labels are
+// button, Tab out of the panel closes it. The player has its own panel (AudioPanel); the labels are
 // shared. The choices are kept (Index) when the tracks reload after a pick, so the focus stays.
 import { createSignal, createUniqueId, Index, onCleanup, onMount, Show, type JSX } from "solid-js";
 import type { AudioTrack, SubtitleTrack } from "@yomiwatch/sdk/api/types";
 import { t } from "../i18n";
-import { audioLabel, subtitleLabel } from "../player/TrackMenu";
+import { audioLabel, subtitleLabel } from "../player/format";
 import { Dialog } from "../ui/Dialog";
 
 /** Room kept to the viewport's edges, and between the button and the panel. */

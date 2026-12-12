@@ -1,5 +1,5 @@
 import { Route, Router } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -75,7 +75,12 @@ const episode = (id: number, over: Partial<Detail> = {}): Detail => ({
 function mount(
   path: string,
   details: Record<number, Detail>,
-  opts: { canPlay?: boolean; decision?: Decision; trackChoice?: (id: number, c: { audioLanguage: string; subtitleLanguage: string }) => Promise<void> } = {},
+  opts: {
+    canPlay?: boolean;
+    decision?: Decision;
+    trackChoice?: (id: number, c: { audioLanguage: string; subtitleLanguage: string }) => Promise<void>;
+    clearTrackChoice?: (id: number) => Promise<void>;
+  } = {},
 ) {
   vi.stubGlobal("scrollTo", () => {});
   window.history.pushState({}, "", "/web/title/100");
@@ -93,6 +98,7 @@ function mount(
       return d;
     }),
     trackChoice: vi.fn(opts.trackChoice ?? (async () => {})),
+    clearTrackChoice: vi.fn(opts.clearTrackChoice ?? (async () => {})),
     absolute: (p: string) => p,
   } as unknown as TvApi;
   const session = {
@@ -111,7 +117,12 @@ function mount(
       </Router>
     </SessionContext.Provider>
   ));
-  return { playbacks, makePlayback, session, tv: tv as TvApi & { trackChoice: ReturnType<typeof vi.fn> } };
+  return {
+    playbacks,
+    makePlayback,
+    session,
+    tv: tv as TvApi & { item: ReturnType<typeof vi.fn>; trackChoice: ReturnType<typeof vi.fn>; clearTrackChoice: ReturnType<typeof vi.fn> },
+  };
 }
 
 describe("player", () => {
@@ -150,8 +161,8 @@ describe("player", () => {
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
     expect(screen.getByText("AUDIO")).toBeTruthy();
     expect(screen.getByText("SUBTITLES")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Off" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Dutch" }));
+    expect(screen.getByRole("radio", { name: "Off" })).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "Dutch" }));
     expect(playbacks[0].changeTracks).toHaveBeenCalledWith(1, 3);
     expect(tv.trackChoice).toHaveBeenCalledWith(5, { audioLanguage: "en", subtitleLanguage: "nl" });
     expect(localStorage.getItem("yomi.tracks.4")).toBeNull();
@@ -171,7 +182,7 @@ describe("player", () => {
     await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
     await screen.findByText("The Rings of Power");
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    await user.click(screen.getByRole("button", { name: "Off" }));
+    await user.click(screen.getByRole("radio", { name: "Off" }));
     expect(playbacks[0].changeTracks).toHaveBeenLastCalledWith(1, null);
     expect(tv.trackChoice).toHaveBeenLastCalledWith(5, { audioLanguage: "eng", subtitleLanguage: "" });
   });
@@ -183,7 +194,7 @@ describe("player", () => {
     await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
     await screen.findByText("The Rings of Power");
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    await user.click(screen.getByRole("button", { name: "Dutch" }));
+    await user.click(screen.getByRole("radio", { name: "Dutch" }));
     expect(playbacks[0].changeTracks).toHaveBeenCalledWith(1, 3);
     expect(tv.trackChoice).toHaveBeenCalled();
     expect(await screen.findByText("Couldn't remember this choice")).toBeTruthy();
@@ -200,7 +211,7 @@ describe("player", () => {
     await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
     await screen.findByText("The Rings of Power");
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    await user.click(screen.getByRole("button", { name: "Dutch" }));
+    await user.click(screen.getByRole("radio", { name: "Dutch" }));
     await waitFor(() => expect(session.handleAuthError).toHaveBeenCalledWith(refused));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText("Couldn't remember this choice")).toBeNull();
@@ -214,30 +225,9 @@ describe("player", () => {
     await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
     await screen.findByText("The Rings of Power");
     await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    await user.click(screen.getByRole("button", { name: "Unknown language" }));
+    await user.click(screen.getByRole("radio", { name: "Unknown language" }));
     expect(playbacks[0].changeTracks).toHaveBeenCalledWith(1, 7);
     expect(tv.trackChoice).not.toHaveBeenCalled();
-  });
-
-  it("shows the lowered quality in the menu", async () => {
-    const user = userEvent.setup();
-    const decision = { quality: { height: 480, kbps: 2000 } } as Decision;
-    const { playbacks } = mount("/watch/5?t=0", { 5: episode(5) }, { decision });
-    await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-    await screen.findByText("The Rings of Power");
-    await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    expect(screen.getByText("QUALITY")).toBeTruthy();
-    expect(screen.getByText("480p · matched to the connection").closest("button")).toBeNull();
-  });
-
-  it("shows no quality line for the original", async () => {
-    const user = userEvent.setup();
-    const { playbacks } = mount("/watch/5?t=0", { 5: episode(5) }, { decision: { quality: null } as Decision });
-    await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-    await screen.findByText("The Rings of Power");
-    await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
-    expect(screen.getByText("SUBTITLES")).toBeTruthy();
-    expect(screen.queryByText("QUALITY")).toBeNull();
   });
 
   it("goes to the next episode at the end", async () => {
@@ -338,6 +328,191 @@ describe("player", () => {
       playbacks[0].setPosition(3815);
       await vi.advanceTimersByTimeAsync(600);
       expect(await screen.findByRole("button", { name: "Next episode" })).toBeTruthy();
+    });
+  });
+
+  describe("panels", () => {
+    const decision: Decision = {
+      method: "audio",
+      videoCodec: "copy",
+      audioCodec: "aac",
+      audioIndex: 1,
+      audioChannels: 2,
+      subtitle: "vtt",
+      subtitleIndex: 3,
+      warnings: [],
+      quality: null,
+    };
+    const video = () => document.querySelector("video") as HTMLVideoElement;
+    async function open(over: Partial<Detail> = {}, dec: Decision = decision) {
+      const user = userEvent.setup();
+      const m = mount("/watch/5?t=0", { 5: episode(5, over) }, { decision: dec });
+      await waitFor(() => expect(m.playbacks[0]?.state().kind).toBe("playing"));
+      await screen.findByText("The Rings of Power");
+      return { ...m, user };
+    }
+    const settings = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      return screen.getByRole("region", { name: "Settings" });
+    };
+
+    it("Audio & subtitles: a check on the chosen tracks, the language and a detail line, Off first", async () => {
+      const { user } = await open({
+        subtitles: [
+          { index: 2, codec: "subrip", language: "en", title: "SDH", image: false, default: false, forced: false },
+          { index: 3, codec: "subrip", language: "nl", image: false, default: false, forced: false },
+          { index: 4, codec: "pgs", language: "de", image: true, default: false, forced: false },
+        ],
+      });
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      const panel = screen.getByRole("region", { name: "Audio & subtitles" });
+      const english = within(within(panel).getByRole("radiogroup", { name: "AUDIO" })).getByRole("radio", { name: "English" });
+      expect(english.getAttribute("aria-checked")).toBe("true");
+      expect(english.textContent).toContain("5.1 · Dolby Digital Plus");
+      const subs = within(within(panel).getByRole("radiogroup", { name: "SUBTITLES" })).getAllByRole("radio");
+      expect(subs.map((r) => r.textContent)).toEqual(["Off", "EnglishSDH", "Dutch", "GermanImage subtitles · video will be transcoded"]);
+      expect(subs.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false"]);
+      expect(panel.querySelectorAll("[data-chosen]")).toHaveLength(2);
+      expect(within(panel).queryByRole("button", { name: "Use profile default" })).toBeNull();
+    });
+
+    it("Use profile default shows only for a title's own choice and goes back to the profile's tracks", async () => {
+      const mine = { audioIndex: 1, subtitleIndex: 3, source: "title" as const };
+      const { user, tv, playbacks } = await open({ tracks: mine });
+      tv.item.mockImplementation(async () => episode(5, { tracks: { audioIndex: 1, subtitleIndex: 2, source: "profile" } }));
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      await user.click(screen.getByRole("button", { name: "Use profile default" }));
+      expect(tv.clearTrackChoice).toHaveBeenCalledWith(5);
+      await waitFor(() => expect(playbacks[0].changeTracks).toHaveBeenCalledWith(1, 2));
+      expect(screen.queryByRole("button", { name: "Use profile default" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Audio & subtitles" }).contains(document.activeElement)).toBe(true);
+    });
+
+    it("Use profile default appears after a choice of the viewer's own", async () => {
+      const { user } = await open({ tracks: { audioIndex: 1, subtitleIndex: 3, source: "profile" } });
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      expect(screen.queryByRole("button", { name: "Use profile default" })).toBeNull();
+      await user.click(screen.getByRole("radio", { name: "Off" }));
+      expect(screen.getByRole("button", { name: "Use profile default" })).toBeTruthy();
+    });
+
+    it("one panel at a time; the button and Escape close it, focus goes back to the button", async () => {
+      const { user } = await open();
+      const audioBtn = screen.getByRole("button", { name: "Audio & subtitles" });
+      const settingsBtn = screen.getByRole("button", { name: "Settings" });
+      await user.click(audioBtn);
+      expect(audioBtn.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.getByRole("region", { name: "Audio & subtitles" }).contains(document.activeElement)).toBe(true);
+      await user.click(settingsBtn);
+      expect(screen.queryByRole("region", { name: "Audio & subtitles" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Settings" })).toBeTruthy();
+      expect(audioBtn.getAttribute("aria-expanded")).toBe("false");
+      expect(settingsBtn.getAttribute("aria-expanded")).toBe("true");
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("region", { name: "Settings" })).toBeNull();
+      expect(document.activeElement).toBe(settingsBtn);
+      expect(screen.queryByTestId("elsewhere")).toBeNull(); // Escape closed the panel, not the player
+      await user.click(audioBtn);
+      await user.click(audioBtn);
+      expect(screen.queryByRole("region", { name: "Audio & subtitles" })).toBeNull();
+      expect(document.activeElement).toBe(audioBtn);
+    });
+
+    it("Settings: Quality is read-only, Original or the lowered height", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      const quality = within(panel).getByText("Quality");
+      expect(quality.nextElementSibling?.textContent).toBe("Original");
+      expect(quality.closest("button")).toBeNull();
+      cleanup();
+      const again = await open({}, { ...decision, quality: { height: 480, kbps: 2000 } });
+      const p2 = await settings(again.user);
+      expect(within(p2).getByText("480p · matched to the connection").closest("button")).toBeNull();
+    });
+
+    it("Subtitle size cycles Small, Normal, Large, is stored and sizes the subtitles", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      await user.click(within(panel).getByRole("button", { name: "Subtitle size: Normal" }));
+      expect(localStorage.getItem("yomi.subtitleSize")).toBe("large");
+      expect(video().classList.contains("pl-video--sub-large")).toBe(true);
+      await user.click(within(panel).getByRole("button", { name: "Subtitle size: Large" }));
+      expect(video().classList.contains("pl-video--sub-small")).toBe(true);
+      expect(video().classList.contains("pl-video--sub-large")).toBe(false);
+      await user.click(within(panel).getByRole("button", { name: "Subtitle size: Small" }));
+      expect(within(panel).getByRole("button", { name: "Subtitle size: Normal" })).toBeTruthy();
+      expect(localStorage.getItem("yomi.subtitleSize")).toBe("normal");
+      expect(video().className).toBe("pl-video");
+    });
+
+    it("Subtitle background switches between None and Box and is stored", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      const row = within(panel).getByRole("button", { name: "Subtitle background: None" });
+      expect(video().classList.contains("pl-video--sub-box")).toBe(false);
+      await user.click(row);
+      expect(localStorage.getItem("yomi.subtitleBackground")).toBe("box");
+      expect(video().classList.contains("pl-video--sub-box")).toBe(true);
+      await user.click(within(panel).getByRole("button", { name: "Subtitle background: Box" }));
+      expect(localStorage.getItem("yomi.subtitleBackground")).toBe("none");
+      expect(video().classList.contains("pl-video--sub-box")).toBe(false);
+    });
+
+    it("reads stored settings, and an unknown stored value as the default", async () => {
+      localStorage.setItem("yomi.subtitleSize", "small");
+      localStorage.setItem("yomi.subtitleBackground", "box");
+      localStorage.setItem("yomi.autoplay", "off");
+      const first = await open();
+      expect(video().classList.contains("pl-video--sub-small")).toBe(true);
+      expect(video().classList.contains("pl-video--sub-box")).toBe(true);
+      const p1 = await settings(first.user);
+      expect(within(p1).getByRole("button", { name: "Subtitle size: Small" })).toBeTruthy();
+      expect(within(p1).getByRole("button", { name: "Subtitle background: Box" })).toBeTruthy();
+      expect(within(p1).getByRole("switch", { name: "Autoplay" }).getAttribute("aria-checked")).toBe("false");
+      cleanup();
+      localStorage.setItem("yomi.subtitleSize", "huge");
+      localStorage.setItem("yomi.subtitleBackground", "outline");
+      localStorage.setItem("yomi.autoplay", "maybe");
+      const second = await open();
+      expect(video().className).toBe("pl-video");
+      const p2 = await settings(second.user);
+      expect(within(p2).getByRole("button", { name: "Subtitle size: Normal" })).toBeTruthy();
+      expect(within(p2).getByRole("button", { name: "Subtitle background: None" })).toBeTruthy();
+      expect(within(p2).getByRole("switch", { name: "Autoplay" }).getAttribute("aria-checked")).toBe("true");
+    });
+
+    it("Playback speed cycles 0.75×, 1×, 1.25×, 1.5× from 1×, not stored", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      await user.click(within(panel).getByRole("button", { name: "Playback speed: 1×" }));
+      expect(video().playbackRate).toBe(1.25);
+      await user.click(within(panel).getByRole("button", { name: "Playback speed: 1.25×" }));
+      await user.click(within(panel).getByRole("button", { name: "Playback speed: 1.5×" }));
+      expect(video().playbackRate).toBe(0.75);
+      expect(video().defaultPlaybackRate).toBe(0.75);
+      expect(within(panel).getByRole("button", { name: "Playback speed: 0.75×" })).toBeTruthy();
+      expect(Object.keys(localStorage).filter((k) => k.includes("speed"))).toEqual([]);
+    });
+
+    it("Autoplay is a switch, on by default, stored per browser", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      const sw = within(panel).getByRole("switch", { name: "Autoplay" });
+      expect(sw.getAttribute("aria-checked")).toBe("true");
+      await user.click(sw);
+      expect(sw.getAttribute("aria-checked")).toBe("false");
+      expect(localStorage.getItem("yomi.autoplay")).toBe("off");
+      await user.keyboard(" ");
+      expect(sw.getAttribute("aria-checked")).toBe("true");
+      expect(localStorage.getItem("yomi.autoplay")).toBe("on");
+    });
+
+    it("shows the playback info", async () => {
+      const { user } = await open();
+      const panel = await settings(user);
+      expect(within(panel).getByText("PLAYBACK INFO")).toBeTruthy();
+      const info = within(panel).getByText("Method").parentElement as HTMLElement;
+      expect(info.textContent).toBe("MethodAudio converted by the serverVideoOriginalAudioAAC · StereoSubtitlesText");
     });
   });
 

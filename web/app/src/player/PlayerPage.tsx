@@ -9,6 +9,7 @@ import type { Detail } from "@yomiwatch/sdk/api/types";
 import { createHlsEngine } from "@yomiwatch/sdk/player/hlsAdapter";
 import { createAutoSkip, nextCard, skippable } from "@yomiwatch/sdk/player/segments";
 import { createPlayback, type Playback, type PlaybackApi } from "@yomiwatch/sdk/player/session";
+import { storage } from "@yomiwatch/sdk/storage";
 import { playHref } from "../browse/load";
 import { trackChoice } from "../household/languages";
 import { errorText, t } from "../i18n";
@@ -16,8 +17,18 @@ import { useSession } from "../state/session";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { canPlayHere } from "./caps";
+import { AUDIO_PANEL_ID, AudioPanel } from "./AudioPanel";
 import { Controls } from "./Controls";
-import { TrackMenu } from "./TrackMenu";
+import {
+  KEY_AUTOPLAY,
+  KEY_SUBTITLE_BACKGROUND,
+  KEY_SUBTITLE_SIZE,
+  readSettings,
+  SETTINGS_PANEL_ID,
+  SettingsPanel,
+  type SubtitleBackground,
+  type SubtitleSize,
+} from "./SettingsPanel";
 
 export const HIDE_CONTROLS_MS = 3000;
 /** How long "Couldn't remember this choice" shows. */
@@ -100,8 +111,25 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     return itemReq;
   }
 
+  // ---- settings: per browser, like the TV per device; the speed starts at 1× ----
+  const stored = readSettings(storage);
+  const [subtitleSize, setSubtitleSize] = createSignal<SubtitleSize>(stored.subtitleSize);
+  const [subtitleBackground, setSubtitleBackground] = createSignal<SubtitleBackground>(stored.subtitleBackground);
+  const [autoplay, setAutoplay] = createSignal(stored.autoplay);
+  const [speed, setSpeed] = createSignal(1);
+
   let root: HTMLDivElement | undefined;
-  const video = (<video class="pl-video" playsinline />) as HTMLVideoElement;
+  const video = (
+    <video
+      class="pl-video"
+      classList={{
+        "pl-video--sub-small": subtitleSize() === "small",
+        "pl-video--sub-large": subtitleSize() === "large",
+        "pl-video--sub-box": subtitleBackground() === "box",
+      }}
+      playsinline
+    />
+  ) as HTMLVideoElement;
   const playback = props.makePlayback(video, { ...tv, item: loadItem }, profileId);
   const kind = () => playback.state().kind;
 
@@ -160,15 +188,35 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   }
   const seekBy = (delta: number) => seekTo(playback.position() + delta);
 
+  // ---- panels: one at a time ----
+  const [panel, setPanel] = createSignal<"audio" | "settings" | null>(null);
+  const panelButton = (p: "audio" | "settings") => root?.querySelector<HTMLElement>(`[aria-controls="${p === "audio" ? AUDIO_PANEL_ID : SETTINGS_PANEL_ID}"]`);
+  /** Like the TV: on the chosen audio track, or the first setting. */
+  function focusInPanel(p: "audio" | "settings"): void {
+    const el = root?.querySelector<HTMLElement>(`#${p === "audio" ? AUDIO_PANEL_ID : SETTINGS_PANEL_ID}`);
+    (el?.querySelector<HTMLElement>('[aria-checked="true"]') ?? el?.querySelector<HTMLElement>("button"))?.focus();
+  }
+  function openPanel(p: "audio" | "settings"): void {
+    setPanel(p);
+    focusInPanel(p);
+  }
+  /** Closes the open panel; focus goes back to its button. */
+  function closePanel(): void {
+    const was = panel();
+    if (!was) return;
+    setPanel(null);
+    panelButton(was)?.focus();
+  }
+  const togglePanel = (p: "audio" | "settings") => (panel() === p ? closePanel() : openPanel(p));
+
   // ---- controls visibility ----
-  const [menuOpen, setMenuOpen] = createSignal(false);
   const [visible, setVisible] = createSignal(true);
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   function showControls(): void {
     setVisible(true);
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
-      if (kind() === "playing" && !menuOpen() && scrub() === null) setVisible(false);
+      if (kind() === "playing" && !panel() && scrub() === null) setVisible(false);
     }, HIDE_CONTROLS_MS);
   }
   onCleanup(() => clearTimeout(hideTimer));
@@ -232,6 +280,9 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     const d = playback.decision();
     return d && d.subtitle ? d.subtitleIndex : null;
   };
+  // Whether the title has a choice of its own on the server (what "Use profile default" undoes).
+  const [ownChoice, setOwnChoice] = createSignal<boolean | null>(null);
+  const hasOwnChoice = () => ownChoice() ?? detail()?.tracks?.source === "title";
   function chooseTracks(audio: number | null, sub: number | null): void {
     const k = kind();
     if (k !== "playing" && k !== "paused" && k !== "ended") return; // the session ignores it then
@@ -241,10 +292,43 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     // Remembered for this title on the server, in the background: playback never waits for it.
     const choice = trackChoice(detail(), audio, sub);
     // Signed out: the session takes over; anything else is a short notice.
-    if (choice)
-      tv.trackChoice(itemId, choice).catch((e: unknown) => {
-        if (!session.handleAuthError(e)) showNotice(t("tracks.choiceNotSaved"));
-      });
+    if (choice) {
+      setOwnChoice(true);
+      tv.trackChoice(itemId, choice).catch(choiceFailed);
+    }
+  }
+  function choiceFailed(e: unknown): void {
+    if (!session.handleAuthError(e)) showNotice(t("tracks.choiceNotSaved"));
+  }
+  let resetting = false;
+  /** "Use profile default": forget the title's choice, then play the tracks the server picks now. */
+  async function resetTracks(): Promise<void> {
+    if (resetting) return;
+    resetting = true;
+    try {
+      await tv.clearTrackChoice(itemId);
+    } catch (e) {
+      choiceFailed(e);
+      resetting = false;
+      return;
+    }
+    setOwnChoice(false); // the server no longer has a choice for the title
+    try {
+      const d = await tv.item(itemId);
+      setDetail(d);
+      const tr = d.tracks;
+      const k = kind();
+      if (tr && (k === "playing" || k === "paused" || k === "ended") && (tr.audioIndex !== currentAudio() || tr.subtitleIndex !== currentSub())) {
+        setPending({ audio: tr.audioIndex, sub: tr.subtitleIndex });
+        void playback.changeTracks(tr.audioIndex, tr.subtitleIndex);
+      }
+    } catch (e) {
+      choiceFailed(e);
+    } finally {
+      resetting = false;
+      // The button is gone and the reloaded tracks are new elements: keep the focus in the panel.
+      if (panel() === "audio") focusInPanel("audio");
+    }
   }
   const [notice, setNotice] = createSignal<string | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -295,7 +379,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
         if (nextItem()) playNext();
         else exit();
       } else if (s.kind === "failed") {
-        setMenuOpen(false);
+        setPanel(null);
         if (errorCode() !== null) return; // shown in place
         // Signed out, or the profile session is gone: the session takes over and
         // brings the viewer back here, at this point, afterwards.
@@ -317,8 +401,8 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     showControls();
     if (e.key === "Escape") {
       e.preventDefault();
-      if (document.fullscreenElement) exitFullscreen();
-      else if (menuOpen()) setMenuOpen(false);
+      if (panel()) closePanel();
+      else if (document.fullscreenElement) exitFullscreen();
       else exit();
       return;
     }
@@ -354,11 +438,11 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   window.addEventListener("keydown", onKey);
   onCleanup(() => window.removeEventListener("keydown", onKey));
 
-  /** A click on the picture: shows the controls when hidden, else closes the menu or (mouse) pauses. */
+  /** A click on the picture: shows the controls when hidden, else closes the panel or (mouse) pauses. */
   function onPictureClick(): void {
     if (!visible()) return showControls();
-    if (menuOpen()) {
-      setMenuOpen(false);
+    if (panel()) {
+      closePanel();
       return showControls();
     }
     if (window.matchMedia?.("(pointer: coarse)").matches) {
@@ -424,7 +508,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
             playing={kind() === "playing" || kind() === "loading"}
             muted={muted()}
             fullscreen={fullscreen()}
-            menuOpen={menuOpen()}
+            panel={panel()}
             showNext={showNext()}
             skip={skipProp()}
             onBack={exit}
@@ -434,18 +518,44 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
             onSeek={seekTo}
             onMute={toggleMute}
             onFullscreen={toggleFullscreen}
-            onMenu={() => setMenuOpen((o) => !o)}
+            onPanel={togglePanel}
             onNext={playNext}
           >
-            <Show when={menuOpen()}>
-              <TrackMenu
+            <Show when={panel() === "audio"}>
+              <AudioPanel
                 audio={detail()?.audio ?? []}
                 subtitles={detail()?.subtitles ?? []}
                 audioIndex={currentAudio()}
                 subtitleIndex={currentSub()}
                 onAudio={(a) => chooseTracks(a, currentSub())}
                 onSubtitle={(s) => chooseTracks(currentAudio(), s)}
-                quality={playback.decision()?.quality ?? null}
+                onReset={hasOwnChoice() ? () => void resetTracks() : undefined}
+              />
+            </Show>
+            <Show when={panel() === "settings"}>
+              <SettingsPanel
+                decision={playback.decision()}
+                subtitleSize={subtitleSize()}
+                subtitleBackground={subtitleBackground()}
+                speed={speed()}
+                autoplay={autoplay()}
+                onSubtitleSize={(v) => {
+                  setSubtitleSize(v);
+                  storage.set(KEY_SUBTITLE_SIZE, v);
+                }}
+                onSubtitleBackground={(v) => {
+                  setSubtitleBackground(v);
+                  storage.set(KEY_SUBTITLE_BACKGROUND, v);
+                }}
+                onSpeed={(r) => {
+                  setSpeed(r);
+                  video.defaultPlaybackRate = r; // survives the reload of a new session
+                  video.playbackRate = r;
+                }}
+                onAutoplay={(v) => {
+                  setAutoplay(v);
+                  storage.set(KEY_AUTOPLAY, v ? "on" : "off");
+                }}
               />
             </Show>
           </Controls>
