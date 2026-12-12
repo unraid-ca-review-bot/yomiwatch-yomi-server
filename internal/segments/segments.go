@@ -175,17 +175,9 @@ func ForFile(ctx context.Context, rd *sql.DB, fileID int64, durationS float64, s
 	defer rows.Close()
 	bySource := map[string][]Segment{}
 	for rows.Next() {
-		var s Segment
-		var kind string
-		var end sql.NullFloat64
-		var certain int
-		if err := rows.Scan(&s.Source, &kind, &s.StartS, &end, &certain); err != nil {
+		s, err := scanSegment(rows)
+		if err != nil {
 			return nil, err
-		}
-		s.Kind, s.Certain = Kind(kind), certain != 0
-		if end.Valid {
-			e := end.Float64
-			s.EndS = &e
 		}
 		if Sane(s, durationS) {
 			bySource[s.Source] = append(bySource[s.Source], s)
@@ -195,6 +187,38 @@ func ForFile(ctx context.Context, rd *sql.DB, fileID int64, durationS float64, s
 		return nil, err
 	}
 	out := []Public{}
+	for _, u := range merge(bySource, sources) {
+		out = append(out, u.Public)
+	}
+	return out, nil
+}
+
+func scanSegment(rows *sql.Rows) (Segment, error) {
+	var s Segment
+	var kind string
+	var end sql.NullFloat64
+	var certain int
+	if err := rows.Scan(&s.Source, &kind, &s.StartS, &end, &certain); err != nil {
+		return s, err
+	}
+	s.Kind, s.Certain = Kind(kind), certain != 0
+	if end.Valid {
+		e := end.Float64
+		s.EndS = &e
+	}
+	return s, nil
+}
+
+// Used is a segment clients get, with the source it came from.
+type Used struct {
+	Public
+	Source string `json:"source"`
+}
+
+// merge picks the segments in use from the sane segments per source (each
+// ordered by start), sorted by start.
+func merge(bySource map[string][]Segment, sources []Source) []Used {
+	out := []Used{}
 	taken := map[Kind]bool{}
 	// Two passes: a source with a certain segment of a kind wins it from any
 	// source before it that is only unsure; only when none is certain the
@@ -214,8 +238,8 @@ func ForFile(ctx context.Context, rd *sql.DB, fileID int64, durationS float64, s
 					continue
 				}
 				kinds = append(kinds, s.Kind)
-				out = append(out, Public{Kind: s.Kind, StartS: s.StartS, EndS: s.EndS,
-					Auto: s.Certain && (s.Kind == KindRecap || s.Kind == KindCredits)})
+				out = append(out, Used{Public{Kind: s.Kind, StartS: s.StartS, EndS: s.EndS,
+					Auto: s.Certain && (s.Kind == KindRecap || s.Kind == KindCredits)}, src.ID})
 			}
 			for _, k := range kinds {
 				taken[k] = true
@@ -223,7 +247,142 @@ func ForFile(ctx context.Context, rd *sql.DB, fileID int64, durationS float64, s
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].StartS < out[j].StartS })
+	return out
+}
+
+// Row is one stored segment in a Report.
+type Row struct {
+	Kind    Kind     `json:"kind"`
+	StartS  float64  `json:"startS"`
+	EndS    *float64 `json:"endS"`
+	Certain bool     `json:"certain"`
+	Used    bool     `json:"used"`
+	Fits    bool     `json:"fits"`
+}
+
+// SourceReport is what one source has for a file.
+type SourceReport struct {
+	ID        string
+	Enabled   bool
+	Result    string    // "" = never looked up; else segment_lookups.result
+	CheckedAt time.Time // zero = never
+	Rows      []Row     // ordered by start; never nil
+}
+
+// FileReport is what Report says about one file; both slices are never nil.
+type FileReport struct {
+	Used    []Used
+	Sources []SourceReport
+}
+
+type lookup struct {
+	result    string
+	checkedAt time.Time
+}
+
+// Report says per file what each source has and what is used. files maps a
+// file id to its duration in seconds (0 = unknown). Every id in files gets
+// an entry, listing every source in the given order (disabled ones too).
+func Report(ctx context.Context, rd *sql.DB, files map[int64]float64, sources []Source) (map[int64]FileReport, error) {
+	out := make(map[int64]FileReport, len(files))
+	if len(files) == 0 {
+		return out, nil
+	}
+	ids := make([]any, 0, len(files))
+	marks := ""
+	for id := range files {
+		if marks != "" {
+			marks += ","
+		}
+		marks += "?"
+		ids = append(ids, id)
+	}
+	segs := map[int64]map[string][]Segment{}
+	rows, err := rd.QueryContext(ctx, `SELECT file_id,source,kind,start_s,end_s,certain FROM segments WHERE file_id IN (`+marks+`) ORDER BY start_s`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var fid int64
+		var s Segment
+		var kind string
+		var end sql.NullFloat64
+		var certain int
+		if err := rows.Scan(&fid, &s.Source, &kind, &s.StartS, &end, &certain); err != nil {
+			return nil, err
+		}
+		s.Kind, s.Certain = Kind(kind), certain != 0
+		if end.Valid {
+			e := end.Float64
+			s.EndS = &e
+		}
+		if segs[fid] == nil {
+			segs[fid] = map[string][]Segment{}
+		}
+		segs[fid][s.Source] = append(segs[fid][s.Source], s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	lookups := map[int64]map[string]lookup{}
+	lrows, err := rd.QueryContext(ctx, `SELECT file_id,source,checked_at,result FROM segment_lookups WHERE file_id IN (`+marks+`)`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer lrows.Close()
+	for lrows.Next() {
+		var fid, at int64
+		var src, result string
+		if err := lrows.Scan(&fid, &src, &at, &result); err != nil {
+			return nil, err
+		}
+		if lookups[fid] == nil {
+			lookups[fid] = map[string]lookup{}
+		}
+		lookups[fid][src] = lookup{result, time.Unix(at, 0)}
+	}
+	if err := lrows.Err(); err != nil {
+		return nil, err
+	}
+	for id, dur := range files {
+		sane := map[string][]Segment{}
+		for src, list := range segs[id] {
+			for _, s := range list {
+				if Sane(s, dur) {
+					sane[src] = append(sane[src], s)
+				}
+			}
+		}
+		used := merge(sane, sources)
+		rep := FileReport{Used: used, Sources: make([]SourceReport, 0, len(sources))}
+		for _, src := range sources {
+			sr := SourceReport{ID: src.ID, Enabled: src.Enabled, Rows: []Row{}}
+			if l, ok := lookups[id][src.ID]; ok {
+				sr.Result, sr.CheckedAt = l.result, l.checkedAt
+			}
+			for _, s := range segs[id][src.ID] {
+				r := Row{Kind: s.Kind, StartS: s.StartS, EndS: s.EndS, Certain: s.Certain, Fits: Sane(s, dur)}
+				for _, u := range used {
+					if u.Source == src.ID && u.Kind == s.Kind && u.StartS == s.StartS && sameEnd(u.EndS, s.EndS) {
+						r.Used = true
+						break
+					}
+				}
+				sr.Rows = append(sr.Rows, r)
+			}
+			rep.Sources = append(rep.Sources, sr)
+		}
+		out[id] = rep
+	}
 	return out, nil
+}
+
+func sameEnd(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // hasCertain reports whether segs has a certain segment of kind k.

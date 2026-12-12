@@ -310,3 +310,98 @@ func TestForFileTwoIntroPartsOneSource(t *testing.T) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
 }
+
+func TestReportMatchesForFile(t *testing.T) {
+	d, id := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	Replace(ctx, d, id, SourceChapters, []Segment{{Kind: KindIntro, StartS: 10, EndS: fp(60), Certain: true}}, "ok", now)
+	Replace(ctx, d, id, SourceTheIntroDB, []Segment{
+		{Kind: KindIntro, StartS: 20, EndS: fp(70)},
+		{Kind: KindCredits, StartS: 900, EndS: nil, Certain: true},
+	}, "ok", now)
+	rep, err := Report(ctx, d, map[int64]float64{id: 1000}, both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Used{
+		{Public{KindIntro, 10, fp(60), false}, SourceChapters},
+		{Public{KindCredits, 900, nil, true}, SourceTheIntroDB},
+	}
+	if !reflect.DeepEqual(rep[id].Used, want) {
+		t.Fatalf("got %+v want %+v", rep[id].Used, want)
+	}
+	pub, _ := ForFile(ctx, d, id, 1000, both)
+	for i, u := range rep[id].Used {
+		if !reflect.DeepEqual(u.Public, pub[i]) {
+			t.Fatalf("used %d %+v != ForFile %+v", i, u.Public, pub[i])
+		}
+	}
+	rows := rep[id].Sources[1].Rows
+	wantRows := []Row{
+		{Kind: KindIntro, StartS: 20, EndS: fp(70), Certain: false, Used: false, Fits: true},
+		{Kind: KindCredits, StartS: 900, EndS: nil, Certain: true, Used: true, Fits: true},
+	}
+	if !reflect.DeepEqual(rows, wantRows) {
+		t.Fatalf("got %+v want %+v", rows, wantRows)
+	}
+}
+
+func TestReportLookupsAndDisabled(t *testing.T) {
+	d, id := setup(t)
+	ctx := context.Background()
+	t0 := time.Unix(1700000000, 0)
+	Replace(ctx, d, id, SourceChapters, []Segment{{Kind: KindIntro, StartS: 10, EndS: fp(60), Certain: true}}, "ok", t0)
+	Replace(ctx, d, id, SourceTheIntroDB, nil, "not_found", t0)
+	srcs := []Source{{SourceChapters, false}, {SourceTheIntroDB, true}, {SourceAudio, true}}
+	rep, err := Report(ctx, d, map[int64]float64{id: 1000}, srcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rep[id]
+	if !reflect.DeepEqual(r.Used, []Used{}) || len(r.Sources) != 3 {
+		t.Fatalf("got %+v", r)
+	}
+	c := r.Sources[0]
+	if c.ID != SourceChapters || c.Enabled || c.Result != "ok" || c.CheckedAt.Unix() != t0.Unix() ||
+		!reflect.DeepEqual(c.Rows, []Row{{Kind: KindIntro, StartS: 10, EndS: fp(60), Certain: true, Used: false, Fits: true}}) {
+		t.Fatalf("chapters %+v", c)
+	}
+	n := r.Sources[1]
+	if n.Result != "not_found" || n.CheckedAt.Unix() != t0.Unix() || !reflect.DeepEqual(n.Rows, []Row{}) {
+		t.Fatalf("theintrodb %+v", n)
+	}
+	a := r.Sources[2]
+	if a.ID != SourceAudio || a.Result != "" || !a.CheckedAt.IsZero() || !reflect.DeepEqual(a.Rows, []Row{}) {
+		t.Fatalf("audio %+v", a)
+	}
+}
+
+func TestReportNotSane(t *testing.T) {
+	d, id := setup(t)
+	ctx := context.Background()
+	Replace(ctx, d, id, SourceChapters, []Segment{{Kind: KindIntro, StartS: 600, EndS: fp(700), Certain: true}}, "ok", time.Now())
+	rep, err := Report(ctx, d, map[int64]float64{id: 1000}, both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Row{{Kind: KindIntro, StartS: 600, EndS: fp(700), Certain: true, Used: false, Fits: false}}
+	if !reflect.DeepEqual(rep[id].Sources[0].Rows, want) || len(rep[id].Used) != 0 {
+		t.Fatalf("got %+v", rep[id])
+	}
+}
+
+func TestReportUnknownFile(t *testing.T) {
+	d, _ := setup(t)
+	rep, err := Report(context.Background(), d, map[int64]float64{42: 0}, both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := FileReport{Used: []Used{}, Sources: []SourceReport{
+		{ID: SourceChapters, Enabled: true, Rows: []Row{}},
+		{ID: SourceTheIntroDB, Enabled: true, Rows: []Row{}},
+	}}
+	if !reflect.DeepEqual(rep[42], want) {
+		t.Fatalf("got %+v", rep[42])
+	}
+}
