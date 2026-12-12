@@ -7,17 +7,8 @@ import { Show, type JSX } from "solid-js";
 import { t } from "../i18n";
 import { AUDIO_PANEL_ID } from "./AudioPanel";
 import { SETTINGS_PANEL_ID } from "./SettingsPanel";
+import { formatTime } from "@yomiwatch/sdk/player/format";
 import { Meta } from "../ui/Meta";
-
-const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
-
-/** 1:02:03 or 38:12. */
-export function formatTime(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
-}
 
 export interface ControlsProps {
   visible: boolean;
