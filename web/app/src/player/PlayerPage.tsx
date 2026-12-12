@@ -4,8 +4,10 @@
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { ApiError } from "@yomiwatch/sdk/api/errors";
-import { resumeAt } from "@yomiwatch/sdk/api/items";
+import { imageUrl } from "@yomiwatch/sdk/api/images";
+import { hidesSpoilers, resumeAt, spoilerHidden } from "@yomiwatch/sdk/api/items";
 import type { Detail } from "@yomiwatch/sdk/api/types";
+import { createCountdown } from "@yomiwatch/sdk/player/countdown";
 import { createHlsEngine } from "@yomiwatch/sdk/player/hlsAdapter";
 import { createAutoSkip, nextCard, skippable } from "@yomiwatch/sdk/player/segments";
 import { createPlayback, type Playback, type PlaybackApi } from "@yomiwatch/sdk/player/session";
@@ -19,6 +21,7 @@ import { Spinner } from "../ui/Spinner";
 import { canPlayHere } from "./caps";
 import { AUDIO_PANEL_ID, AudioPanel } from "./AudioPanel";
 import { Controls } from "./Controls";
+import { AUTOPLAY_COUNTDOWN_S, NextEpisode, type NextFill } from "./NextEpisode";
 import {
   KEY_AUTOPLAY,
   KEY_SUBTITLE_BACKGROUND,
@@ -95,6 +98,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   const startAt = Math.max(0, Math.floor(Number(untrack(() => search.t)) || 0));
   const profileId = session.profile()?.id ?? 0;
   const tv = session.tv;
+  const hideSpoilers = () => hidesSpoilers(session.profile());
 
   // ---- the item: one request, shared with the playback's start() ----
   const [detail, setDetail] = createSignal<Detail | null>(null);
@@ -345,25 +349,54 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     const d = detail();
     return d?.kind === "episode" ? (d.nextEpisode ?? null) : null;
   };
-  // countdownAt, not showAt: the web app has no countdown, so Next appears when it would start (credits start if certain, else 30 s before the end).
+  // The card shows from showAt (the credits start), the autoplay fill from countdownAt. At the end
+  // the position may stop just short of the duration: ended counts as past both.
+  const card = () => nextCard(detail()?.segments, dur());
   const showNext = createMemo(() => {
     const k = kind();
-    return !!nextItem() && dur() > 0 && pos() >= nextCard(detail()?.segments, dur()).countdownAt && (k === "playing" || k === "paused" || k === "ended");
+    return !!nextItem() && dur() > 0 && (k === "ended" || ((k === "playing" || k === "paused") && pos() >= card().showAt));
   });
+  // Past countdownAt, whatever the state: loading or retrying there freezes the fill, it does not reset it.
+  const pastCountdownAt = createMemo(() => !!nextItem() && dur() > 0 && (kind() === "ended" || pos() >= card().countdownAt));
+  const countdownOn = createMemo(() => showNext() && pastCountdownAt());
   // A certain recap is skipped by itself; when the viewer goes back into it, it plays (no button).
   const skip = createMemo(() => {
     const s = skippable(detail()?.segments, pos(), dur());
     return s?.kind === "recap" && s.auto ? undefined : s;
   });
+  // Autoplay: the Next button fills (a CSS animation) while this countdown runs; full = the next episode.
+  const countdown = createCountdown({ durationMs: AUTOPLAY_COUNTDOWN_S * 1000, onDone: () => playNext() });
+  onCleanup(() => countdown.reset());
+  const [fill, setFill] = createSignal<NextFill | null>(null);
+  // Said once to screen readers when the fill starts from empty (not again on every resume).
+  const [announce, setAnnounce] = createSignal("");
+  createEffect(() => {
+    // Seeking back before countdownAt, or autoplay off: back to empty, no fill.
+    if (!pastCountdownAt() || !autoplay()) {
+      countdown.reset();
+      setFill(null);
+      setAnnounce("");
+      return;
+    }
+    // It runs only while playing or ended and no panel is open (the card is hidden then); paused,
+    // loading or retrying freeze it where it is, and it resumes from there.
+    const k = kind();
+    if ((k === "playing" || k === "ended") && !panel()) countdown.run();
+    else countdown.pause();
+    setFill({ progress: countdown.progress(), running: countdown.running() });
+    if (countdown.running() && !untrack(announce)) setAnnounce(t("player.next.announce", { n: AUTOPLAY_COUNTDOWN_S }));
+  });
+  let leaving = false;
   function playNext(): void {
     const n = nextItem();
-    if (!n) return;
+    if (!n || leaving) return;
+    leaving = true;
     stopOnce();
     navigate(playHref(n, resumeAt(n.progress)), { replace: true });
   }
   const skipProp = () => {
     const s = skip();
-    if (!s || showNext()) return undefined;
+    if (!s || showNext() || panel()) return undefined; // the card and the panel sit where the button is
     return { kind: s.kind as "intro" | "recap", onSkip: () => seekTo(s.endS ?? dur()) };
   };
   function exit(): void {
@@ -377,8 +410,8 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   createEffect(
     on(playback.state, (s) => {
       if (s.kind === "ended") {
-        if (nextItem()) playNext();
-        else exit();
+        // With a next episode the card stays: autoplay finishes its fill, else it waits for a click.
+        if (!nextItem()) exit();
       } else if (s.kind === "failed") {
         setPanel(null);
         if (errorCode() !== null) return; // shown in place
@@ -511,7 +544,6 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
             muted={muted()}
             fullscreen={fullscreen()}
             panel={panel()}
-            showNext={showNext()}
             skip={skipProp()}
             onBack={exit}
             onPlayPause={() => playback.togglePause()}
@@ -521,7 +553,6 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
             onMute={toggleMute}
             onFullscreen={toggleFullscreen}
             onPanel={togglePanel}
-            onNext={playNext}
           >
             <Show when={panel() === "audio"}>
               <AudioPanel
@@ -575,6 +606,22 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
           </div>
         )}
       </Show>
+
+      {/* Outside the controls: stays while they hide. */}
+      <Show when={showNext() && !panel() && nextItem()}>
+        {(n) => (
+          <NextEpisode
+            item={n()}
+            stillUrl={imageUrl(tv, n().images.still, spoilerHidden(n(), hideSpoilers()) ? 248 : 960)}
+            spoiler={spoilerHidden(n(), hideSpoilers())}
+            fill={autoplay() && countdownOn() ? fill() : null}
+            onPlay={playNext}
+          />
+        )}
+      </Show>
+      <div class="sr-only" role="status" data-testid="pl-next-announce">
+        {announce()}
+      </div>
     </div>
   );
 }

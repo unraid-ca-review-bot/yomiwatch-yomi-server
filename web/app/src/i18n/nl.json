@@ -214,6 +214,7 @@
   "player.skip.recap": "Voorstukje overslaan",
   "player.skipped.recap": "Voorstukje overgeslagen",
   "player.next": "Volgende aflevering",
+  "player.next.announce": "Volgende aflevering begint over {n} seconden",
   "player.cast": "Casten naar tv",
   "player.castUnavailable": "Casten kan nog niet",
   "player.unsupported": "Deze browser kan geen video afspelen",

@@ -214,6 +214,7 @@
   "player.skip.recap": "Skip recap",
   "player.skipped.recap": "Recap skipped",
   "player.next": "Next episode",
+  "player.next.announce": "Next episode starts in {n} seconds",
   "player.cast": "Cast to TV",
   "player.castUnavailable": "Casting isn't available yet",
   "player.unsupported": "This browser can't play video",

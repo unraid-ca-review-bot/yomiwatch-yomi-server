@@ -230,34 +230,6 @@ describe("player", () => {
     expect(tv.trackChoice).not.toHaveBeenCalled();
   });
 
-  it("goes to the next episode at the end", async () => {
-    const next = episode(7, { progress: { positionS: 120, durationS: 3840, watched: false } });
-    const { playbacks } = mount("/watch/5?t=3800", { 5: episode(5, { nextEpisode: next }), 7: episode(7) });
-    await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-    await screen.findByText("S2 · E3 · Episode 5");
-    playbacks[0].setState({ kind: "ended" });
-    await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/web/watch/7?t=120"));
-    expect(playbacks[0].stop).toHaveBeenCalled();
-    await waitFor(() => expect(playbacks[1]?.start).toHaveBeenCalledWith(7, 120));
-  });
-
-  it("offers the next episode in the last 30 seconds", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const next = episode(7);
-      const { playbacks } = mount("/watch/5?t=3700", { 5: episode(5, { nextEpisode: next }), 7: episode(7) });
-      await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-      await screen.findByText("S2 · E3 · Episode 5");
-      expect(screen.queryByRole("button", { name: "Next episode" })).toBeNull();
-      playbacks[0].setPosition(3815);
-      await vi.advanceTimersByTimeAsync(600);
-      fireEvent.click(await screen.findByRole("button", { name: "Next episode" }));
-      await waitFor(() => expect(window.location.pathname).toBe("/web/watch/7"));
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   describe("segments", () => {
     async function play(over: Partial<Detail>, at = 0) {
       vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -308,26 +280,219 @@ describe("player", () => {
       expect(playbacks[0].seekTo).not.toHaveBeenCalled();
     });
 
-    it("shows Next when certain credits start", async () => {
-      const next = episode(7);
-      const { playbacks } = await play({ nextEpisode: next, segments: [{ kind: "credits", startS: 3500, endS: null, auto: true }] });
-      playbacks[0].setPosition(3400);
+    it("hides the skip button while a panel is open", async () => {
+      const { playbacks } = await play({ segments: [{ kind: "intro", startS: 30, endS: 120, auto: false }] });
+      playbacks[0].setPosition(40);
       await vi.advanceTimersByTimeAsync(600);
-      expect(screen.queryByRole("button", { name: "Next episode" })).toBeNull();
-      playbacks[0].setPosition(3510);
+      await screen.findByRole("button", { name: "Skip intro" });
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(screen.queryByRole("button", { name: "Skip intro" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(screen.getByRole("button", { name: "Skip intro" })).toBeTruthy();
+    });
+  });
+
+  describe("next episode card", () => {
+    const FAKE = ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] as const;
+    const next = episode(7, {
+      title: "The Eye",
+      season: 2,
+      episode: 4,
+      images: { poster: "", backdrop: "", logo: "", still: "/img/7/still" },
+      progress: { positionS: 120, durationS: 3840, watched: false },
+    });
+    async function near(over: Partial<Detail> = {}, at = 3700) {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...FAKE] });
+      const m = mount(`/watch/5?t=${at}`, { 5: episode(5, { nextEpisode: next, ...over }), 7: episode(7) });
+      await waitFor(() => expect(m.playbacks[0]?.state().kind).toBe("playing"));
+      await screen.findByText("S2 · E3 · Episode 5");
+      return m;
+    }
+    afterEach(() => vi.useRealTimers());
+    const card = () => screen.queryByTestId("pl-nextcard");
+    const fill = () => document.querySelector<HTMLElement>(".pl-nextcard-fill");
+    const fillState = () => fill()?.style.getPropertyValue("--pl-fill-state");
+    const at = async (p: FakePlayback, s: number) => {
+      p.setPosition(s);
       await vi.advanceTimersByTimeAsync(600);
-      expect(await screen.findByRole("button", { name: "Next episode" })).toBeTruthy();
+    };
+    const onNext = () => window.location.pathname + window.location.search === "/web/watch/7?t=120";
+    const announcer = () => screen.getByTestId("pl-next-announce");
+
+    it("shows the card from the credits with still, S · E and title, without a Next button in the control bar", async () => {
+      const { playbacks } = await near({ segments: [{ kind: "credits", startS: 3264, endS: null, auto: false }] }, 3000);
+      await at(playbacks[0], 3200);
+      expect(card()).toBeNull();
+      await at(playbacks[0], 3270);
+      const c = card() as HTMLElement;
+      expect(c).toBeTruthy();
+      expect(c.querySelector("img")?.getAttribute("src")).toBe("/img/7/still?w=960");
+      expect(within(c).getByText("S2 · E4")).toBeTruthy();
+      expect(within(c).getByText("The Eye")).toBeTruthy();
+      expect(within(c).getByRole("button", { name: "Next episode" })).toBeTruthy();
+      expect(document.querySelector(".pl-ui .pl-next")).toBeNull();
+      // uncertain credits: no fill before 30 seconds from the end
+      expect(fill()).toBeNull();
+      await at(playbacks[0], 3815);
+      expect(fillState()).toBe("running");
     });
 
-    it("keeps Next at 30 seconds from the end for uncertain credits", async () => {
-      const next = episode(7);
-      const { playbacks } = await play({ nextEpisode: next, segments: [{ kind: "credits", startS: 3264, endS: null, auto: false }] });
-      playbacks[0].setPosition(3600);
-      await vi.advanceTimersByTimeAsync(600);
-      expect(screen.queryByRole("button", { name: "Next episode" })).toBeNull();
-      playbacks[0].setPosition(3815);
-      await vi.advanceTimersByTimeAsync(600);
-      expect(await screen.findByRole("button", { name: "Next episode" })).toBeTruthy();
+    it("stays while the controls hide", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(HIDE_CONTROLS_MS + 500);
+      expect(document.querySelector(".pl-ui-hidden")).not.toBeNull();
+      expect(card()?.closest(".pl-ui")).toBeNull();
+    });
+
+    it("fills up and then plays the next episode", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      expect(fillState()).toBe("running");
+      expect(fill()?.style.getPropertyValue("--pl-fill-duration")).toBe("10s");
+      await vi.advanceTimersByTimeAsync(8500);
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      await waitFor(() => expect(onNext()).toBe(true));
+      expect(playbacks[0].stop).toHaveBeenCalled();
+      await waitFor(() => expect(playbacks[1]?.start).toHaveBeenCalledWith(7, 120));
+    });
+
+    it("a click on the button plays the next episode at once", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      fireEvent.click(within(card() as HTMLElement).getByRole("button", { name: "Next episode" }));
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("freezes while paused, also at the very end, and resumes from there", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(9000);
+      playbacks[0].setState({ kind: "paused" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fillState()).toBe("paused");
+      expect(Number.parseFloat(fill()?.style.getPropertyValue("--pl-fill-delay") ?? "0")).toBeLessThan(-8);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onNext()).toBe(false);
+      playbacks[0].setState({ kind: "playing" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fillState()).toBe("running");
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("freezes while a panel is open (the card hides) and resumes when it closes", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(5000);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(card()).toBeNull();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onNext()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(fillState()).toBe("running");
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("seeking back out of the credits resets it; forward again starts from empty", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(8000);
+      await at(playbacks[0], 3000);
+      expect(card()).toBeNull();
+      await at(playbacks[0], 3815);
+      expect(fill()?.style.getPropertyValue("--pl-fill-delay")).toBe("0s");
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("autoplay switched off removes the fill and nothing starts; on again starts from empty", async () => {
+      const { playbacks } = await near();
+      await at(playbacks[0], 3815);
+      await vi.advanceTimersByTimeAsync(5000);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("switch", { name: "Autoplay" }));
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(card()).toBeTruthy();
+      expect(fill()).toBeNull();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onNext()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("switch", { name: "Autoplay" }));
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      expect(fill()?.style.getPropertyValue("--pl-fill-delay")).toBe("0s");
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(onNext()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("at the end with autoplay on: the fill finishes, then the next episode", async () => {
+      const { playbacks } = await near({}, 3800);
+      playbacks[0].setState({ kind: "ended" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onNext()).toBe(false);
+      expect(card()).toBeTruthy();
+      expect(fillState()).toBe("running");
+      await vi.advanceTimersByTimeAsync(10_500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("at the end with autoplay off: stays on the card, nothing starts until the click", async () => {
+      localStorage.setItem("yomi.autoplay", "off");
+      const { playbacks } = await near({}, 3800);
+      playbacks[0].setState({ kind: "ended" });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(onNext()).toBe(false);
+      expect(screen.queryByTestId("elsewhere")).toBeNull();
+      expect(fill()).toBeNull();
+      fireEvent.click(within(card() as HTMLElement).getByRole("button", { name: "Next episode" }));
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("at the end with a panel open: nothing starts until it closes", async () => {
+      const { playbacks } = await near({}, 3800);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      playbacks[0].setState({ kind: "ended" });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(onNext()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      await vi.advanceTimersByTimeAsync(10_500);
+      await waitFor(() => expect(onNext()).toBe(true));
+    });
+
+    it("without a next episode the end leaves the player, as before", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...FAKE] });
+      const { playbacks } = mount("/watch/5?t=3800", { 5: episode(5) });
+      await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
+      await screen.findByText("S2 · E3 · Episode 5");
+      await at(playbacks[0], 3815);
+      expect(card()).toBeNull();
+      playbacks[0].setState({ kind: "ended" });
+      expect(await screen.findByTestId("elsewhere")).toBeTruthy();
+      expect(playbacks[0].stop).toHaveBeenCalled();
+    });
+
+    it("announces the start of the fill once to screen readers", async () => {
+      const { playbacks } = await near();
+      expect(announcer().textContent).toBe("");
+      expect(announcer().getAttribute("role")).toBe("status");
+      await at(playbacks[0], 3815);
+      expect(announcer().textContent).toBe("Next episode starts in 10 seconds");
+      const node = announcer().firstChild;
+      playbacks[0].setState({ kind: "paused" });
+      await vi.advanceTimersByTimeAsync(0);
+      playbacks[0].setState({ kind: "playing" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(announcer().textContent).toBe("Next episode starts in 10 seconds");
+      expect(announcer().firstChild).toBe(node);
     });
   });
 

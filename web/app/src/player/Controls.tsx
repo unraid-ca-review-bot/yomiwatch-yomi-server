@@ -1,6 +1,6 @@
 // The player's overlay: top bar (back, title, cast), transport (10 s back,
 // play/pause, 30 s forward), seek bar with elapsed and remaining time, and
-// the volume, next episode, audio & subtitles, settings and fullscreen buttons. Pure
+// the volume, audio & subtitles, settings and fullscreen buttons. Pure
 // view: every action is a callback. One set of elements; player.css lays it
 // out for desktop or a phone (landscape).
 import { Show, type JSX } from "solid-js";
@@ -32,7 +32,6 @@ export interface ControlsProps {
   fullscreen: boolean;
   /** The open panel; one at a time. */
   panel: "audio" | "settings" | null;
-  showNext: boolean;
   /** Skip intro / recap button while the position is in one. */
   skip?: { kind: "intro" | "recap"; onSkip: () => void };
   onBack: () => void;
@@ -46,7 +45,6 @@ export interface ControlsProps {
   onFullscreen: () => void;
   /** Opens the panel, or closes it when it is open. */
   onPanel: (p: "audio" | "settings") => void;
-  onNext: () => void;
   /** The open panel. */
   children?: JSX.Element;
 }
@@ -123,16 +121,6 @@ export function Controls(props: ControlsProps): JSX.Element {
           </Show>
         </svg>
       </button>
-
-      <Show when={props.showNext}>
-        <button type="button" class="pl-next" onClick={() => props.onNext()}>
-          {t("player.next")}
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M6 5l9 7-9 7z" />
-            <path d="M18 5v14" />
-          </svg>
-        </button>
-      </Show>
 
       <button
         type="button"
