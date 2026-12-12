@@ -4,42 +4,12 @@
 // moves to the next value, as OK does on the TV.
 import { Show, type JSX } from "solid-js";
 import type { Decision } from "@yomiwatch/sdk/api/types";
-import type { KeyValueStore } from "@yomiwatch/sdk/storage";
+import { cycle, SPEEDS, SUBTITLE_BACKGROUNDS, SUBTITLE_SIZES, type SubtitleBackground, type SubtitleSize } from "@yomiwatch/sdk/player/settings";
 import { t } from "../i18n";
 import { Meta } from "../ui/Meta";
 import { playbackInfo, speedLabel } from "./format";
 
 export const SETTINGS_PANEL_ID = "pl-settings";
-
-export const SUBTITLE_SIZES = ["small", "normal", "large"] as const;
-export type SubtitleSize = (typeof SUBTITLE_SIZES)[number];
-export const SUBTITLE_BACKGROUNDS = ["none", "box"] as const;
-export type SubtitleBackground = (typeof SUBTITLE_BACKGROUNDS)[number];
-export const SPEEDS = [0.75, 1, 1.25, 1.5];
-
-/** Per browser, like the TV per device: stored as yomi.subtitleSize, yomi.subtitleBackground, yomi.autoplay. */
-export const KEY_SUBTITLE_SIZE = "subtitleSize";
-export const KEY_SUBTITLE_BACKGROUND = "subtitleBackground";
-export const KEY_AUTOPLAY = "autoplay";
-
-/** The next value after `v` in `list`, wrapping around. */
-export function cycle<T>(list: readonly T[], v: T): T {
-  return list[(list.indexOf(v) + 1) % list.length];
-}
-
-/** The stored value when it is one of `values`, else `fallback` (an old or broken value). */
-function stored<T extends string>(store: KeyValueStore, key: string, values: readonly T[], fallback: T): T {
-  const v = store.get(key);
-  return values.includes(v as T) ? (v as T) : fallback;
-}
-
-export function readSettings(store: KeyValueStore): { subtitleSize: SubtitleSize; subtitleBackground: SubtitleBackground; autoplay: boolean } {
-  return {
-    subtitleSize: stored(store, KEY_SUBTITLE_SIZE, SUBTITLE_SIZES, "normal"),
-    subtitleBackground: stored(store, KEY_SUBTITLE_BACKGROUND, SUBTITLE_BACKGROUNDS, "none"),
-    autoplay: store.get(KEY_AUTOPLAY) !== "off",
-  };
-}
 
 export interface SettingsPanelProps {
   decision: Decision | null;

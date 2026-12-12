@@ -21,17 +21,9 @@ import { Spinner } from "../ui/Spinner";
 import { canPlayHere } from "./caps";
 import { AUDIO_PANEL_ID, AudioPanel } from "./AudioPanel";
 import { Controls } from "./Controls";
-import { AUTOPLAY_COUNTDOWN_S, NextEpisode, type NextFill } from "./NextEpisode";
-import {
-  KEY_AUTOPLAY,
-  KEY_SUBTITLE_BACKGROUND,
-  KEY_SUBTITLE_SIZE,
-  readSettings,
-  SETTINGS_PANEL_ID,
-  SettingsPanel,
-  type SubtitleBackground,
-  type SubtitleSize,
-} from "./SettingsPanel";
+import { AUTOPLAY_COUNTDOWN_S, readPlayerSettings, savePlayerSetting, type SubtitleBackground, type SubtitleSize } from "@yomiwatch/sdk/player/settings";
+import { NextEpisode, type NextFill } from "./NextEpisode";
+import { SETTINGS_PANEL_ID, SettingsPanel } from "./SettingsPanel";
 
 export const HIDE_CONTROLS_MS = 3000;
 /** How long "Couldn't remember this choice" shows. */
@@ -116,7 +108,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   }
 
   // ---- settings: per browser, like the TV per device; the speed starts at 1× ----
-  const stored = readSettings(storage);
+  const stored = readPlayerSettings(storage);
   const [subtitleSize, setSubtitleSize] = createSignal<SubtitleSize>(stored.subtitleSize);
   const [subtitleBackground, setSubtitleBackground] = createSignal<SubtitleBackground>(stored.subtitleBackground);
   const [autoplay, setAutoplay] = createSignal(stored.autoplay);
@@ -575,11 +567,11 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
                 autoplay={autoplay()}
                 onSubtitleSize={(v) => {
                   setSubtitleSize(v);
-                  storage.set(KEY_SUBTITLE_SIZE, v);
+                  savePlayerSetting(storage, "subtitleSize", v);
                 }}
                 onSubtitleBackground={(v) => {
                   setSubtitleBackground(v);
-                  storage.set(KEY_SUBTITLE_BACKGROUND, v);
+                  savePlayerSetting(storage, "subtitleBackground", v);
                 }}
                 onSpeed={(r) => {
                   setSpeed(r);
@@ -588,7 +580,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
                 }}
                 onAutoplay={(v) => {
                   setAutoplay(v);
-                  storage.set(KEY_AUTOPLAY, v ? "on" : "off");
+                  savePlayerSetting(storage, "autoplay", v);
                 }}
               />
             </Show>

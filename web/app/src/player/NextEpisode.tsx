@@ -3,10 +3,8 @@
 // autoplay the button fills up from the left; full = the next episode.
 import { Show, type JSX } from "solid-js";
 import type { Item } from "@yomiwatch/sdk/api/types";
+import { AUTOPLAY_COUNTDOWN_S } from "@yomiwatch/sdk/player/settings";
 import { t } from "../i18n";
-
-/** Autoplay: the Next episode button fills over this many seconds, then the next episode starts. */
-export const AUTOPLAY_COUNTDOWN_S = 10;
 
 /** The autoplay fill: progress 0…1 and whether it moves. A new object restarts the CSS animation there. */
 export interface NextFill {
