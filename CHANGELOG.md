@@ -5,6 +5,8 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-12
+
 ### New Features
 
 - **See an episode's or movie's segments in the admin screen.** Episodes show which segments they have; open one, or look at a movie's file, for the times, what the TV skips and what each source found (Admin → Movies or Series → a title).
