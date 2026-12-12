@@ -46,6 +46,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/tmdb"
 	"github.com/yomiwatch/yomi-server/internal/updates"
 	"github.com/yomiwatch/yomi-server/internal/upgrade"
+	"github.com/yomiwatch/yomi-server/internal/watch"
 )
 
 // Set at build time with -ldflags "-X main.version=... -X main.builtinTMDBKey=...
@@ -320,8 +321,29 @@ func run(cfg config.Config, log *slog.Logger) error {
 		AudioAvailable: audioAvailable,
 	})
 
+	// Scans a library soon after its files change. It scans through api
+	// (assigned just below), like the scan loop, and api calls its Reload.
+	w := watch.New(func(ctx context.Context) ([]watch.Library, error) {
+		rows, err := readDB.QueryContext(ctx, `SELECT id, path FROM libraries ORDER BY id`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var libs []watch.Library
+		for rows.Next() {
+			var l watch.Library
+			if err := rows.Scan(&l.ID, &l.Path); err != nil {
+				return nil, err
+			}
+			libs = append(libs, l)
+		}
+		return libs, rows.Err()
+	}, func(ctx context.Context, id int64) bool {
+		return len(scanLibraries(ctx, api, matcher, eventLog, []int64{id}, log)) > 0
+	}, log, watch.Options{})
 	api = httpapi.New(httpapi.Config{
-		Updates: checker, Install: cfg.Install, Deprecated: deprecated,
+		OnLibrariesChanged: w.Reload,
+		Updates:            checker, Install: cfg.Install, Deprecated: deprecated,
 		DB: database, ReadDB: readDB, Auth: authSvc, Player: httpapi.NewManagerPlayer(mgr), Connect: addr,
 		Scanner: scanner, Matcher: matcher, Search: tmdbClient, Images: imgStore, Events: eventLog,
 		StartProbe: probe.Starts{FFprobe: cfg.FFprobe}, Hardware: storedHW, HardwarePending: true, TranscodeDir: cfg.TranscodeDir,
@@ -448,6 +470,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	// Through api, so loop scans can be stopped and their outcome is stored.
 	bg.Go(func() { scanLoop(ctx, database, api, matcher, eventLog, scanInterval, log) })
+
+	bg.Go(func() { w.Run(ctx) })
 
 	bg.Go(func() { checker.Run(ctx) })
 

@@ -213,6 +213,7 @@ func (a *API) createLibrary(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, err)
 		return
 	}
+	a.librariesChanged()
 	writeJSON(w, http.StatusCreated, libraryJSON{ID: id, Kind: b.Kind, Path: p})
 }
 
@@ -253,7 +254,15 @@ func (a *API) updateLibrary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, apierr.CodeLibraryExists, "this folder already is a library")
 		return
 	}
+	a.librariesChanged()
 	writeJSON(w, http.StatusOK, cur)
+}
+
+// librariesChanged tells the folder watcher that the libraries changed.
+func (a *API) librariesChanged() {
+	if a.cfg.OnLibrariesChanged != nil {
+		a.cfg.OnLibrariesChanged()
+	}
 }
 
 func (a *API) deleteLibrary(w http.ResponseWriter, r *http.Request) {
@@ -274,6 +283,7 @@ func (a *API) deleteLibrary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, apierr.CodeLibraryNotFound, "library not found")
 		return
 	}
+	a.librariesChanged()
 	a.counts.invalidate() // its titles are gone
 	a.stopDisallowedPlays(r.Context())
 	w.WriteHeader(http.StatusNoContent)

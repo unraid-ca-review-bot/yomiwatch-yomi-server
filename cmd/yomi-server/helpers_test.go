@@ -516,3 +516,17 @@ func TestScanAllMergesVersions(t *testing.T) {
 		t.Fatalf("events = %+v", list)
 	}
 }
+
+func TestScanLibrariesBusy(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	sc, m := &fakeScanner{fail: 2, err: httpapi.ErrScanRunning}, &fakeMatcher{}
+	busy := scanLibraries(context.Background(), sc, m, nil, []int64{1, 2}, log)
+	if len(busy) != 1 || busy[0] != 2 || m.count() != 1 {
+		t.Fatalf("busy = %v, enrichments = %d; want [2], 1", busy, m.count())
+	}
+	m2 := &fakeMatcher{}
+	busy = scanLibraries(context.Background(), sc, m2, nil, []int64{2}, log)
+	if len(busy) != 1 || busy[0] != 2 || m2.count() != 0 {
+		t.Fatalf("busy = %v, enrichments = %d; want [2], 0", busy, m2.count())
+	}
+}

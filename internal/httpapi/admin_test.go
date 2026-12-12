@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -427,5 +428,29 @@ func TestAssignMergesVersions(t *testing.T) {
 	e.db.QueryRow(`SELECT COUNT(*) FROM events WHERE kind = 'versions_merged' AND item_id = ?`, a).Scan(&n)
 	if n != 1 {
 		t.Fatalf("versions_merged events = %d", n)
+	}
+}
+
+func TestLibraryChangesNotify(t *testing.T) {
+	var calls int
+	e := newEnv(t, func(c *Config) { c.OnLibrariesChanged = func() { calls++ } })
+	if err := os.MkdirAll(filepath.Join(e.media, "series"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Rejected: no call.
+	wantStatus(t, e.adminDo("POST", "/libraries", map[string]string{"kind": "films", "path": filepath.Join(e.media, "series")}), http.StatusBadRequest)
+	if calls != 0 {
+		t.Fatalf("calls after rejected create = %d, want 0", calls)
+	}
+	w := e.adminDo("POST", "/libraries", map[string]string{"kind": "series", "path": filepath.Join(e.media, "series")})
+	wantStatus(t, w, http.StatusCreated)
+	var lib struct{ ID int64 }
+	if err := json.Unmarshal(w.Body.Bytes(), &lib); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, e.adminDo("PUT", "/libraries/"+itoa(lib.ID), map[string]string{"kind": "series"}), 200)
+	wantStatus(t, e.adminDo("DELETE", "/libraries/"+itoa(lib.ID), nil), http.StatusNoContent)
+	if calls != 3 {
+		t.Fatalf("calls = %d, want 3", calls)
 	}
 }

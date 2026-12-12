@@ -195,15 +195,18 @@ type Config struct {
 	DB *sql.DB // the single writer (db.Open); also reads without ReadDB
 	// ReadDB holds read-only connections (db.OpenReader), so the admin
 	// pages and the TV catalogue never wait behind a write; nil: DB.
-	ReadDB  *sql.DB
-	Users   *users.Store // nil: a new store on DB
-	Auth    *auth.Service
-	Player  Player
-	Connect Connect // nil: no Yomi Connect
-	Scanner Scanner
-	Matcher Matcher
-	Search  Searcher // nil: title search answers tmdb_no_key
-	Images  ImageStore
+	ReadDB *sql.DB
+	// OnLibrariesChanged, when set, is called after a library is created,
+	// updated or deleted (the folder watcher reloads its folders).
+	OnLibrariesChanged func()
+	Users              *users.Store // nil: a new store on DB
+	Auth               *auth.Service
+	Player             Player
+	Connect            Connect // nil: no Yomi Connect
+	Scanner            Scanner
+	Matcher            Matcher
+	Search             Searcher // nil: title search answers tmdb_no_key
+	Images             ImageStore
 	// StartProbe finds where a remuxed stream really starts (for
 	// actualStartSeconds). nil: POST /play reports the requested start.
 	StartProbe StartProbe

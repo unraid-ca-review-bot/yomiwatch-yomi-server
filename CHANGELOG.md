@@ -14,6 +14,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Changes & Improvements
 
+- **Changes in your libraries show up within half a minute.** Yomi now notices files and folders that are added, removed or renamed and scans that library once it has been quiet for 30 seconds, instead of waiting for the scan every 15 minutes. On network storage (NFS or SMB mounts) it still waits for that scan.
 - **A movie's file reads like an episode in the admin screen.** Its picture, duration and size and one line per audio and subtitle track now look the same as in an episode's panel (Admin → Movies → a movie); the picture line of both also names the codec.
 - **The web app's sign-in page no longer shows the server's name.** Only the Yomi logo sits above the sign-in form.
 - **Calmer detail lines in the web app and the admin screen.** Facts such as year, runtime and language now stand side by side with space instead of dots, flags such as New, Forced, 4K and HDR10 are labels, and notes read as sentences ("Link created. It works once, until …"); the season and episode code stays as it was (S4 · E7).
