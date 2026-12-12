@@ -87,6 +87,7 @@ func TestRelatedSimilar(t *testing.T) {
 	s.genre(rated, 28, 12, 878)
 	s.rate(rated, 16)
 	s.addedAt(5000, oneWatched)
+	s.addedAt(9000, oneOld) // newest added, though created before oneNew
 	if err := c.SetWatched(ctx, pid, oneWatched, true); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestRelatedSimilar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := []int64{rated, two, twoWatched, oneNew, oneOld, oneWatched}; !slices.Equal(ids(got.Similar), w) {
+	if w := []int64{rated, two, twoWatched, oneOld, oneNew, oneWatched}; !slices.Equal(ids(got.Similar), w) {
 		t.Fatalf("similar = %v, want %v", ids(got.Similar), w)
 	}
 
@@ -119,7 +120,7 @@ func TestRelatedSimilar(t *testing.T) {
 		t.Fatalf("kid: collection = %+v, want none", got.Collection)
 	}
 	// The kid has watched nothing.
-	if w := []int64{twoWatched, two, oneWatched, oneNew, oneOld}; !slices.Equal(ids(got.Similar), w) {
+	if w := []int64{twoWatched, two, oneOld, oneWatched, oneNew}; !slices.Equal(ids(got.Similar), w) {
 		t.Fatalf("kid: similar = %v, want %v", ids(got.Similar), w)
 	}
 }
