@@ -106,6 +106,10 @@ func (s *Scanner) clearProgress(lib int64) {
 	s.progMu.Unlock()
 }
 
+// writeSettle is how many seconds a video file must have been left alone
+// before a scan probes it: a younger file is taken to be still written.
+const writeSettle = 10
+
 type foundFile struct {
 	path, rel   string
 	size, mtime int64
@@ -168,12 +172,19 @@ func (s *Scanner) apply(ctx context.Context, libraryID int64, kind, root string,
 			return err
 		}
 	}
+	now := s.now()
 	for i, f := range found {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		k, exists := known[f.path]
 		delete(known, f.path)
+		if now.Unix()-f.mtime < writeSettle {
+			// Probably still being written (copied): leave it as it is
+			// (a new file is not added) until a later scan.
+			onFile(i + 1)
+			continue
+		}
 		if exists && !k.problem && k.size == f.size && k.mtime == f.mtime {
 			// Sidecars can appear after the video.
 			if err := s.syncSidecars(ctx, k.id, f.sidecars); err != nil {

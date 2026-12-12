@@ -520,13 +520,19 @@ func TestScanAllMergesVersions(t *testing.T) {
 func TestScanLibrariesBusy(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	sc, m := &fakeScanner{fail: 2, err: httpapi.ErrScanRunning}, &fakeMatcher{}
-	busy := scanLibraries(context.Background(), sc, m, nil, []int64{1, 2}, log)
+	busy := scanLibraries(context.Background(), sc, m, nil, []int64{1, 2}, log, false)
 	if len(busy) != 1 || busy[0] != 2 || m.count() != 1 {
 		t.Fatalf("busy = %v, enrichments = %d; want [2], 1", busy, m.count())
 	}
 	m2 := &fakeMatcher{}
-	busy = scanLibraries(context.Background(), sc, m2, nil, []int64{2}, log)
+	busy = scanLibraries(context.Background(), sc, m2, nil, []int64{2}, log, false)
 	if len(busy) != 1 || busy[0] != 2 || m2.count() != 0 {
 		t.Fatalf("busy = %v, enrichments = %d; want [2], 0", busy, m2.count())
+	}
+	// The loop (always) enriches even when every library was busy.
+	m3 := &fakeMatcher{}
+	scanLibraries(context.Background(), sc, m3, nil, []int64{2}, log, true)
+	if m3.count() != 1 {
+		t.Fatalf("enrichments = %d; want 1", m3.count())
 	}
 }

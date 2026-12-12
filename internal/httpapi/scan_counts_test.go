@@ -42,6 +42,10 @@ func TestStatusCountsAfterRealScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ffmpeg: %v\n%s", err, out)
 	}
+	old := time.Unix(1_000_000_000, 0) // settled: not "still being written"
+	if err := os.Chtimes(filepath.Join(dir, "Tiny (2020).mkv"), old, old); err != nil {
+		t.Fatal(err)
+	}
 
 	if n := e.status().Counts.Movies; n != 0 {
 		t.Fatalf("movies before the scan = %d", n)

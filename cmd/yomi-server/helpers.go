@@ -169,14 +169,17 @@ func scanAll(ctx context.Context, d *sql.DB, sc libraryScanner, m enricher, ev *
 		ids = append(ids, id)
 	}
 	rows.Close()
-	scanLibraries(ctx, sc, m, ev, ids, l)
+	if len(ids) == 0 {
+		return
+	}
+	scanLibraries(ctx, sc, m, ev, ids, l, true)
 }
 
 // scanLibraries scans ids one after the other, then enriches with TMDB and
 // runs the follow-ups (as scanAll does); it returns the ids skipped because
-// they were already being scanned. Without a scanned library nothing is
-// enriched.
-func scanLibraries(ctx context.Context, sc libraryScanner, m enricher, ev *events.Log, ids []int64, l *slog.Logger) (busy []int64) {
+// they were already being scanned. Unless always is set, nothing is
+// enriched when no library was scanned (all were busy).
+func scanLibraries(ctx context.Context, sc libraryScanner, m enricher, ev *events.Log, ids []int64, l *slog.Logger, always bool) (busy []int64) {
 	var follow []*events.ScanFollowUp
 	scanned := 0
 	for _, id := range ids {
@@ -212,7 +215,7 @@ func scanLibraries(ctx context.Context, sc libraryScanner, m enricher, ev *event
 		l.Info("scan done", "library", id, "added", res.Added, "updated", res.Updated,
 			"removed", res.Removed, "problems", res.Problems)
 	}
-	if scanned == 0 || ctx.Err() != nil {
+	if (scanned == 0 && !always) || ctx.Err() != nil {
 		return busy
 	}
 	enrich(ctx, m, l)

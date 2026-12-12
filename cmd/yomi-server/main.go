@@ -339,7 +339,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 		return libs, rows.Err()
 	}, func(ctx context.Context, id int64) bool {
-		return len(scanLibraries(ctx, api, matcher, eventLog, []int64{id}, log)) > 0
+		return len(scanLibraries(ctx, api, matcher, eventLog, []int64{id}, log, false)) > 0
 	}, log, watch.Options{})
 	api = httpapi.New(httpapi.Config{
 		OnLibrariesChanged: w.Reload,

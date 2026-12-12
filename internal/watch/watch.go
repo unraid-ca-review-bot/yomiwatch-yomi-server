@@ -221,10 +221,17 @@ func (w *Watcher) unwatchTree(id int64, root string) {
 	}
 }
 
-// watchTree watches root and every folder below it (no symlinks followed).
+// watchTree watches root and every folder below it (no symlinks followed,
+// except that root itself may be a symlink to a folder). Watches are named
+// by the paths under root, as the scanner names its files.
 func (w *Watcher) watchTree(id int64, root string) error {
 	var first error
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	// The trailing separator makes the walk resolve a symlinked root.
+	walkRoot := root + string(filepath.Separator)
+	err := filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, err error) error {
+		if path == walkRoot {
+			path = root
+		}
 		if err != nil {
 			if path == root {
 				return err
@@ -267,6 +274,18 @@ func (w *Watcher) load(ctx context.Context) {
 			w.log.Warn("loading the libraries to watch failed", "err", err)
 		}
 		return
+	}
+	// fsnotify drops a watch itself when its folder is unmounted or removed.
+	listed := map[string]bool{}
+	for _, p := range w.fsw.WatchList() {
+		listed[p] = true
+	}
+	for _, dirs := range w.dirs {
+		for d := range dirs {
+			if !listed[d] {
+				delete(dirs, d)
+			}
+		}
 	}
 	keep := map[int64]string{}
 	for _, l := range libs {

@@ -333,3 +333,35 @@ func TestMovedOut(t *testing.T) {
 	write(t, filepath.Join(season, "a.mkv"), "x")
 	waitScan(t, h.scans, 1, 2*time.Second)
 }
+
+func TestSymlinkedLibraryRoot(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "real")
+	mkdirs(t, filepath.Join(target, "Show"))
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	h := start(t, fixed(Library{ID: 1, Path: link}), nil)
+	if w := h.rec.warns(); len(w) != 0 {
+		t.Fatalf("warnings: %v", w)
+	}
+	write(t, filepath.Join(target, "a.mkv"), "x")
+	waitScan(t, h.scans, 1, 2*time.Second)
+	write(t, filepath.Join(target, "Show", "b.mkv"), "x")
+	waitScan(t, h.scans, 1, 2*time.Second)
+}
+
+func TestWatchDroppedBehindItsBack(t *testing.T) {
+	_, l1, _ := twoLibs(t)
+	h := start(t, fixed(l1), nil)
+	if err := h.w.fsw.Remove(l1.Path); err != nil { // like an unmount
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(l1.Path, "a.mkv"), "x")
+	noScan(t, h.scans, 300*time.Millisecond)
+	h.w.Reload()
+	h.waitLoads(t, 2)
+	write(t, filepath.Join(l1.Path, "b.mkv"), "x")
+	waitScan(t, h.scans, 1, 2*time.Second)
+}

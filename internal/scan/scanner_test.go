@@ -421,6 +421,10 @@ func TestProgress(t *testing.T) {
 		os.WriteFile(filepath.Join(root, n), []byte("a"), 0o644)
 	}
 	os.WriteFile(filepath.Join(root2, "C (2003).mkv"), []byte("a"), 0o644)
+	old := time.Now().Add(-time.Hour) // not "still being written"
+	for _, p := range []string{filepath.Join(root, "A (2001).mkv"), filepath.Join(root, "B (2002).mkv"), filepath.Join(root2, "C (2003).mkv")} {
+		os.Chtimes(p, old, old)
+	}
 	res, _ := d.Exec(`INSERT INTO libraries(kind, path) VALUES('movies', ?)`, root)
 	lib, _ := res.LastInsertId()
 	res, _ = d.Exec(`INSERT INTO libraries(kind, path) VALUES('movies', ?)`, root2)
@@ -1036,5 +1040,42 @@ func TestScanSidecarSymlinkConfinement(t *testing.T) {
 	}
 	if n := e.count(`SELECT COUNT(*) FROM subtitles WHERE language = 'en'`); n != 1 {
 		t.Error("a sidecar symlinked inside the media folder was not recorded")
+	}
+}
+
+func TestRecentlyWrittenFileWaits(t *testing.T) {
+	e := newEnv(t)
+	movies := e.library("movies", "movies")
+	p := e.write("movies/Dune (2021).mkv", "a")
+	set := func(p string, age time.Duration) {
+		t.Helper()
+		m := fixedNow.Add(-age)
+		if err := os.Chtimes(p, m, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(p, 2*time.Second)
+	if r := e.scan(movies); r != (Result{}) || e.fp.count() != 0 || e.count(`SELECT COUNT(*) FROM files`) != 0 {
+		t.Fatalf("recent new file: %+v, probes %d", r, e.fp.count())
+	}
+	set(p, 20*time.Second)
+	if r := e.scan(movies); r != (Result{Added: 1}) {
+		t.Fatalf("settled file: %+v", r)
+	}
+	// Known file changing again: old row stays, not removed.
+	if err := os.WriteFile(p, []byte("bigger"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	set(p, 2*time.Second)
+	if r := e.scan(movies); r != (Result{}) {
+		t.Fatalf("recent known file: %+v", r)
+	}
+	if e.count(`SELECT COUNT(*) FROM files WHERE size = 1 AND mtime = ?`, fixedNow.Unix()-20) != 1 {
+		t.Error("old row changed or removed")
+	}
+	// An old mtime is unaffected.
+	set(p, time.Hour)
+	if r := e.scan(movies); r != (Result{Updated: 1}) {
+		t.Fatalf("old file: %+v", r)
 	}
 }
