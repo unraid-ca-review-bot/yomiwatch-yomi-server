@@ -172,12 +172,21 @@ type adminSegmentSourceJSON struct {
 	Segments  []segments.Row `json:"segments"`
 }
 
+// segmentFiles are the files of one movie or episode. Audio: audio analysis
+// looks at it (an episode of a season above 0), so it lists that source.
+type segmentFiles struct {
+	Files []adminFileJSON
+	Audio bool
+}
+
 // attachSegments fills Segments of the playable file in each of the given
-// slices, with one report for all of them.
-func (a *API) attachSegments(ctx context.Context, lists ...[]adminFileJSON) error {
+// groups, with one report for all of them. The merge uses every source, as
+// the TV does; audio analysis is only listed for a group it looks at, and
+// when this server's ffmpeg can run it.
+func (a *API) attachSegments(ctx context.Context, groups ...segmentFiles) error {
 	durations := map[int64]float64{}
-	for _, files := range lists {
-		for _, f := range files {
+	for _, g := range groups {
+		for _, f := range g.Files {
 			if f.Playable {
 				durations[f.ID] = f.DurationS
 			}
@@ -195,19 +204,20 @@ func (a *API) attachSegments(ctx context.Context, lists ...[]adminFileJSON) erro
 	if err != nil {
 		return err
 	}
-	for _, files := range lists {
-		for i := range files {
-			f := &files[i]
+	for _, g := range groups {
+		for i := range g.Files {
+			f := &g.Files[i]
 			if !f.Playable {
 				continue
 			}
 			r := reports[f.ID]
-			j := &adminSegmentsJSON{Used: r.Used, Sources: make([]adminSegmentSourceJSON, len(r.Sources))}
+			j := &adminSegmentsJSON{Used: r.Used, Sources: make([]adminSegmentSourceJSON, 0, len(r.Sources))}
 			for k, sr := range r.Sources {
-				o := adminSegmentSourceJSON{ID: sr.ID, Enabled: sr.Enabled, Segments: sr.Rows}
-				if k < len(named) {
-					o.Name = named[k].Name
+				if sr.ID == segments.SourceAudio && (!g.Audio || !a.cfg.AudioAvailable) {
+					continue
 				}
+				// r.Sources is in the order of srcs, so index-aligned with named.
+				o := adminSegmentSourceJSON{ID: sr.ID, Name: named[k].Name, Enabled: sr.Enabled, Segments: sr.Rows}
 				if sr.Result != "" {
 					res := sr.Result
 					o.Result = &res
@@ -216,7 +226,7 @@ func (a *API) attachSegments(ctx context.Context, lists ...[]adminFileJSON) erro
 					t := sr.CheckedAt
 					o.CheckedAt = &t
 				}
-				j.Sources[k] = o
+				j.Sources = append(j.Sources, o)
 			}
 			f.Segments = j
 		}

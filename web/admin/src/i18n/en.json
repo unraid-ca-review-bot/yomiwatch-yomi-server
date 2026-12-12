@@ -112,7 +112,7 @@
   "title.segments.off": "Off",
   "title.segments.notLooked": "Not looked up yet",
   "title.segments.notFound": "Not found",
-  "title.segments.gone": "No longer there",
+  "title.segments.gone": "Unknown to this source",
   "title.segments.error": "Lookup failed",
   "title.segments.unsure": "unsure",
   "title.segments.unused": "not used",

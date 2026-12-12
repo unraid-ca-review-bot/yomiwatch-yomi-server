@@ -6,6 +6,7 @@ import type { FileSegments, SegmentKind, SegmentRow, SegmentSourceReport } from 
 import { serverNow } from "../clock";
 import { relativeTime } from "../events";
 import { t } from "../i18n";
+import { segmentSourceLabel } from "../segmentSource";
 import Badge from "./Badge";
 import Meta from "./Meta";
 
@@ -49,11 +50,12 @@ function SourceLine(props: { source: SegmentSourceReport }) {
     }
   };
   const when = () => (s().enabled && s().result !== null && s().checkedAt ? relativeTime(s().checkedAt!, serverNow()) : "");
-  const rows = (): SegmentRow[] => (s().enabled && !["not_found", "gone", "error", null].includes(s().result) ? s().segments : []);
+  // Only a source that found something has rows; the others say why not.
+  const rows = (): SegmentRow[] => (status() === "" ? s().segments : []);
   return (
     <li class="segments-source-group">
       <div class="segments-source">
-        <Meta lead parts={[s().name, status(), when()]} />
+        <Meta lead parts={[segmentSourceLabel(s().id, s().name), status(), when()]} />
       </div>
       <For each={rows()}>
         {(r) => (
@@ -63,7 +65,8 @@ function SourceLine(props: { source: SegmentSourceReport }) {
                 kindLabel(r.kind),
                 range(r.startS, r.endS),
                 !r.certain && <Badge>{t("title.segments.unsure")}</Badge>,
-                !r.used && <Badge>{t("title.segments.unused")}</Badge>,
+                // A time that does not fit is not used either: say only that.
+                r.fits && !r.used && <Badge>{t("title.segments.unused")}</Badge>,
                 !r.fits && <Badge>{t("title.segments.noFit")}</Badge>,
               ]}
             />
@@ -75,7 +78,10 @@ function SourceLine(props: { source: SegmentSourceReport }) {
 }
 
 export default function SegmentsBlock(props: { segments: FileSegments }) {
-  const name = (id: string) => props.segments.sources.find((s) => s.id === id)?.name ?? id;
+  const name = (id: string) => {
+    const s = props.segments.sources.find((x) => x.id === id);
+    return s ? segmentSourceLabel(s.id, s.name) : id;
+  };
   return (
     <div class="title-tracks-col segments-block">
       <h3>{t("title.segments")}</h3>
@@ -85,6 +91,7 @@ export default function SegmentsBlock(props: { segments: FileSegments }) {
             {(u) => (
               <li>
                 <Meta
+                  lead
                   parts={[
                     kindLabel(u.kind),
                     range(u.startS, u.endS),

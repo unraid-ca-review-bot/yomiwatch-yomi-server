@@ -204,9 +204,7 @@ function EpisodeRow(
             </span>
             <Meta class="title-episode-sub" parts={[e().durationS > 0 && runtimeText(e().durationS), addedText(e().addedAt, serverNow())]} />
             <Show when={kinds().length > 0}>
-              <span class="title-episode-segments">
-                <For each={kinds()}>{(k) => <Badge>{kindLabel(k)}</Badge>}</For>
-              </span>
+              <Meta class="title-episode-segments" parts={kinds().map((k) => <Badge>{kindLabel(k)}</Badge>)} />
             </Show>
           </span>
         </button>

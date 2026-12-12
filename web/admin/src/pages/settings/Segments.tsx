@@ -11,6 +11,7 @@ import Button from "../../components/Button";
 import ErrorText from "../../components/ErrorText";
 import ProviderList from "../../components/ProviderList";
 import { errorText, lang, t } from "../../i18n";
+import { segmentSourceLabel } from "../../segmentSource";
 import { createSettingsForm } from "../../settingsForm";
 import SettingsPage, { createPageFocus, createSaveErrors } from "./SettingsPage";
 
@@ -83,17 +84,13 @@ export default function Segments() {
     void loadStatus();
   });
 
-  /** The name of a source: chapters and audio are Yomi's own, translated; a provider keeps its name. */
-  const sourceName = (s: SegmentSource) =>
-    s.id === "chapters" ? t("segments.chapters") : s.id === "audio" ? t("segments.audio") : s.name;
-
   const audio = () => sources()?.find((s) => s.id === "audio");
 
   /** A source in the shape of the provider list's rows, with the switch as typed; a source that is not available shows off. */
   const provider = (id: string): SubtitleProvider => {
     const s = sources()!.find((x) => x.id === id)!;
     const available = s.available !== false;
-    return { id, name: sourceName(s), enabled: (enabled()[id] ?? s.enabled) && available, available, configured: true, quota: false, remaining: null };
+    return { id, name: segmentSourceLabel(s.id, s.name), enabled: (enabled()[id] ?? s.enabled) && available, available, configured: true, quota: false, remaining: null };
   };
 
   function move(id: string, by: -1 | 1) {

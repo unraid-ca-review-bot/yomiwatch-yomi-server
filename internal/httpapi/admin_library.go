@@ -1358,7 +1358,7 @@ func (a *API) adminSeasons(ctx context.Context, seriesID int64, langs []string) 
 	if err != nil {
 		return nil, err
 	}
-	var all [][]adminFileJSON
+	var all []segmentFiles
 	for i := range seasons {
 		for j := range seasons[i].Episodes {
 			ep := &seasons[i].Episodes[j]
@@ -1366,7 +1366,7 @@ func (a *API) adminSeasons(ctx context.Context, seriesID int64, langs []string) 
 			attachSubtitles(ep.Files, fs)
 			ep.SubtitleStatus, _ = playedSubtitleStatus(files[ep.ID], fs, langs)
 			ep.DurationS = playedDuration(files[ep.ID])
-			all = append(all, ep.Files)
+			all = append(all, segmentFiles{Files: ep.Files, Audio: seasons[i].Season > 0})
 		}
 	}
 	if err := a.attachSegments(ctx, all...); err != nil {
@@ -1414,7 +1414,7 @@ func (a *API) getAdminItem(w http.ResponseWriter, r *http.Request) {
 			if fs, err = a.loadFileSubs(ctx, fileIDsOf(files)); err == nil {
 				attachSubtitles(d.Files, fs)
 				d.SubtitleStatus, _ = playedSubtitleStatus(files[id], fs, d.SubtitleLanguages)
-				err = a.attachSegments(ctx, d.Files)
+				err = a.attachSegments(ctx, segmentFiles{Files: d.Files})
 			}
 		}
 	} else {

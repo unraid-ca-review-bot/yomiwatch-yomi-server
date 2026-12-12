@@ -112,7 +112,7 @@
   "title.segments.off": "Uit",
   "title.segments.notLooked": "Nog niet opgezocht",
   "title.segments.notFound": "Niet gevonden",
-  "title.segments.gone": "Niet meer gevonden",
+  "title.segments.gone": "Niet bekend bij deze bron",
   "title.segments.error": "Opzoeken mislukt",
   "title.segments.unsure": "onzeker",
   "title.segments.unused": "niet gebruikt",

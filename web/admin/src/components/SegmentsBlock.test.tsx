@@ -1,9 +1,16 @@
 import { cleanup, render } from "@solidjs/testing-library";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileSegments } from "../api/types";
 import SegmentsBlock, { segmentKinds } from "./SegmentsBlock";
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-12T12:00:00Z"));
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const parts = (li: Element) => [...li.querySelectorAll(":scope > .meta > .meta-item")].map((p) => p.textContent?.replace(/,\s*$/, "").trim());
 const usedRows = () => [...document.querySelectorAll(".segments-used > li")];
@@ -16,7 +23,7 @@ const base: FileSegments = {
   ],
   sources: [
     { id: "chapters", name: "Chapters", enabled: false, result: null, checkedAt: null, segments: [] },
-    { id: "theintrodb", name: "TheIntroDB", enabled: true, result: "not_found", checkedAt: new Date(Date.now() - 3 * 3600_000).toISOString(), segments: [] },
+    { id: "theintrodb", name: "TheIntroDB", enabled: true, result: "not_found", checkedAt: "2026-12-12T09:00:00Z", segments: [] },
     { id: "audio", name: "Audio analysis", enabled: true, result: null, checkedAt: null, segments: [] },
   ],
 };
@@ -26,18 +33,27 @@ describe("SegmentsBlock", () => {
     render(() => <SegmentsBlock segments={base} />);
     const rows = usedRows();
     expect(rows).toHaveLength(2);
-    expect(parts(rows[0])).toEqual(["Intro", "0:42 – 1:52", "Chapters", "Asks"]);
+    expect(parts(rows[0])).toEqual(["Intro", "0:42 – 1:52", "Chapters in the file", "Asks"]);
     expect(parts(rows[1])).toEqual(["Credits", "41:10 – end", "Audio analysis", "Skips by itself"]);
   });
 
   it("shows what each source found", () => {
     render(() => <SegmentsBlock segments={base} />);
     const rows = sourceRows();
-    expect(rows[0].textContent).toContain("Chapters");
+    expect(rows[0].textContent).toContain("Chapters in the file");
     expect(rows[0].textContent).toContain("Off");
     expect(rows[1].textContent).toContain("Not found");
-    expect(rows[1].textContent).toMatch(/3 h|3 hours|ago/);
+    expect(rows[1].textContent).toContain("3 hours ago");
     expect(rows[2].textContent).toContain("Not looked up yet");
+  });
+
+  it("says a gone source does not know the title", () => {
+    const s: FileSegments = {
+      used: [],
+      sources: [{ id: "theintrodb", name: "TheIntroDB", enabled: true, result: "gone", checkedAt: "2026-12-12T11:00:00Z", segments: [] }],
+    };
+    render(() => <SegmentsBlock segments={s} />);
+    expect(sourceRows()[0].textContent).toContain("Unknown to this source");
   });
 
   it("flags unsure, unused and non-fitting rows", () => {
@@ -58,6 +74,11 @@ describe("SegmentsBlock", () => {
     expect(t).toContain("unsure");
     expect(t).toContain("not used");
     expect(t).toContain("does not fit");
+    // The row that does not fit is not "not used" as well.
+    const rows = [...document.querySelectorAll(".segments-source-row")].map((r) => r.textContent!);
+    expect(rows[0]).toContain("not used");
+    expect(rows[1]).toContain("does not fit");
+    expect(rows[1]).not.toContain("not used");
   });
 
   it("says No segments when none is used", () => {

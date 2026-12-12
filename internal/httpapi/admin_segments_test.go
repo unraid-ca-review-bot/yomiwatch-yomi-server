@@ -258,10 +258,11 @@ func TestAdminItemSegmentsMovie(t *testing.T) {
 		got.Used[0].EndS == nil || *got.Used[0].EndS != 60 || got.Used[0].Auto || got.Used[0].Source != "chapters" {
 		t.Fatalf("segments = %s", w.Body)
 	}
-	if len(got.Sources) != 3 {
+	// Audio analysis never looks at movies: it is not listed.
+	if len(got.Sources) != 2 {
 		t.Fatalf("sources = %+v", got.Sources)
 	}
-	for i, want := range [][2]string{{"chapters", "Chapters"}, {"theintrodb", "TheIntroDB"}, {"audio", "Audio analysis"}} {
+	for i, want := range [][2]string{{"chapters", "Chapters"}, {"theintrodb", "TheIntroDB"}} {
 		if got.Sources[i].ID != want[0] || got.Sources[i].Name != want[1] || !got.Sources[i].Enabled {
 			t.Fatalf("source %d = %+v", i, got.Sources[i])
 		}
@@ -272,10 +273,7 @@ func TestAdminItemSegmentsMovie(t *testing.T) {
 	if r := got.Sources[1]; r.Result == nil || *r.Result != "not_found" || r.CheckedAt == nil || len(r.Segments) != 0 {
 		t.Fatalf("theintrodb = %+v", r)
 	}
-	if r := got.Sources[2]; r.Result != nil || r.CheckedAt != nil || r.Segments == nil || len(r.Segments) != 0 {
-		t.Fatalf("audio = %+v", r)
-	}
-	if !bytes.Contains(w.Body.Bytes(), []byte(`"result":null,"checkedAt":null,"segments":[]`)) {
+	if !bytes.Contains(w.Body.Bytes(), []byte(`"result":null,"checkedAt":null,"segments":[{`)) || !bytes.Contains(w.Body.Bytes(), []byte(`"segments":[]`)) {
 		t.Fatalf("nulls missing: %s", w.Body)
 	}
 }
@@ -309,7 +307,7 @@ func TestAdminItemSegmentsEpisodes(t *testing.T) {
 					continue
 				}
 				n++
-				if f.Segments == nil || len(f.Segments.Sources) != 3 || f.Segments.Used == nil {
+				if f.Segments == nil || len(f.Segments.Sources) != 3 || f.Segments.Sources[2].ID != "audio" || f.Segments.Used == nil {
 					t.Fatalf("file %d segments = %+v in %s", f.ID, f.Segments, w.Body)
 				}
 				if f.ID == withRows && len(f.Segments.Used) != 1 || f.ID == f1 && len(f.Segments.Used) != 0 {
@@ -320,5 +318,70 @@ func TestAdminItemSegmentsEpisodes(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("playable files = %d", n)
+	}
+}
+
+// sourceIDs are the ids of the sources of each playable file, per episode title.
+func episodeSourceIDs(t *testing.T, body []byte) map[string][]string {
+	t.Helper()
+	var d struct {
+		Seasons []struct {
+			Episodes []struct {
+				Title string `json:"title"`
+				Files []struct {
+					Segments *itemSegmentsOut `json:"segments"`
+				} `json:"files"`
+			} `json:"episodes"`
+		} `json:"seasons"`
+	}
+	if err := json.Unmarshal(body, &d); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, s := range d.Seasons {
+		for _, ep := range s.Episodes {
+			for _, f := range ep.Files {
+				if f.Segments == nil {
+					continue
+				}
+				ids := []string{}
+				for _, src := range f.Segments.Sources {
+					ids = append(ids, src.ID)
+				}
+				out[ep.Title] = ids
+			}
+		}
+	}
+	return out
+}
+
+// Audio analysis only checks episodes of a season above 0, so a special
+// does not list it; and without Chromaprint nothing lists it.
+func TestAdminItemSegmentsAudioListed(t *testing.T) {
+	e := segmentsEnv(t, &fakeSegments{})
+	series, _, _ := e.series("Show")
+	res, err := e.db.Exec(`INSERT INTO items(kind, parent_id, library_id, title, sort_title, season, added_at)
+		VALUES('season', ?, ?, 'Specials', 'specials', 0, 1)`, series, e.lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	specials, _ := res.LastInsertId()
+	e.addEpisode(specials, 0, 1, "Special", probeH264, "")
+	w := e.adminDo("GET", "/items/"+itoa(series), nil)
+	wantStatus(t, w, http.StatusOK)
+	got := episodeSourceIDs(t, w.Body.Bytes())
+	if want := []string{"chapters", "theintrodb", "audio"}; !reflect.DeepEqual(got["Episode 1"], want) {
+		t.Fatalf("season 1 episode sources = %v", got["Episode 1"])
+	}
+	if want := []string{"chapters", "theintrodb"}; !reflect.DeepEqual(got["Special"], want) {
+		t.Fatalf("special sources = %v", got["Special"])
+	}
+
+	e = segmentsEnvAudio(t, &fakeSegments{}, false)
+	series, _, _ = e.series("Show")
+	w = e.adminDo("GET", "/items/"+itoa(series), nil)
+	wantStatus(t, w, http.StatusOK)
+	if want := []string{"chapters", "theintrodb"}; !reflect.DeepEqual(episodeSourceIDs(t, w.Body.Bytes())["Episode 1"], want) {
+		t.Fatalf("without Chromaprint: %s", w.Body)
 	}
 }
