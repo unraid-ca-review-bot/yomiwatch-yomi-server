@@ -122,6 +122,21 @@ func (a *API) search(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+// itemRelated: the rows under a movie's detail page, its collection and
+// "More like this" (catalog.Related).
+func (a *API) itemRelated(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	rel, err := a.catalog.Related(r.Context(), profileID(r), id)
+	if err != nil {
+		a.catalogError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rel)
+}
+
 // collection: GET /api/v1/collections/{id}, a TMDB collection with the
 // movies the profile may see (404 item_not_found when there are none).
 func (a *API) collection(w http.ResponseWriter, r *http.Request) {
