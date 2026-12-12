@@ -76,6 +76,8 @@ describe("audio & subtitles on the title page", () => {
     const audio = within(panel).getByRole("group", { name: "Audio" });
     const subs = within(panel).getByRole("group", { name: "Subtitles" });
     const english = within(audio).getByRole("button", { name: /English/, pressed: true });
+    expect(english.textContent).toContain("English stereo"); // the title page keeps its lowercase channel word
+    expect(within(audio).getByRole("button", { name: /Dutch/ }).textContent).toContain("Dutch 5.1");
     expect(within(subs).getByRole("button", { name: "Off", pressed: true })).toBeTruthy();
     expect(document.activeElement).toBe(english);
     expect(panel.getAttribute("aria-modal")).toBeNull();

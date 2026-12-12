@@ -55,8 +55,8 @@ export function subtitleDetail(s: SubtitleTrack): string {
   return "";
 }
 
-/** One line for the title page's list: "English 5.1". */
-export const audioLabel = (a: AudioTrack) => `${languageName(a.language)} ${channelsLabel(a.channels)}`;
+/** One line for the title page's list: "English 5.1", "English stereo" (the channel word in lowercase there). */
+export const audioLabel = (a: AudioTrack) => `${languageName(a.language)} ${channelsLabel(a.channels).toLocaleLowerCase()}`;
 
 /** One line for the title page's list: "Dutch", "Dutch · Forced" or "Dutch · {track title}". */
 export function subtitleLabel(s: SubtitleTrack): string {

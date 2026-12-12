@@ -406,6 +406,8 @@ describe("player", () => {
       await user.click(settingsBtn);
       expect(screen.queryByRole("region", { name: "Audio & subtitles" })).toBeNull();
       expect(screen.getByRole("region", { name: "Settings" })).toBeTruthy();
+      // the first row, not the Autoplay switch (on by default): Enter must not switch it off by accident
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Subtitle size: Normal" }));
       expect(audioBtn.getAttribute("aria-expanded")).toBe("false");
       expect(settingsBtn.getAttribute("aria-expanded")).toBe("true");
       await user.keyboard("{Escape}");
@@ -416,6 +418,19 @@ describe("player", () => {
       await user.click(audioBtn);
       expect(screen.queryByRole("region", { name: "Audio & subtitles" })).toBeNull();
       expect(document.activeElement).toBe(audioBtn);
+    });
+
+    it("arrows do not seek while the focus is in an open panel", async () => {
+      const { user, playbacks } = await open();
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      expect(screen.getByRole("region", { name: "Audio & subtitles" }).contains(document.activeElement)).toBe(true);
+      await user.keyboard("{ArrowRight}{ArrowLeft}");
+      await settings(user);
+      await user.keyboard("{ArrowRight}{ArrowLeft}");
+      expect(playbacks[0].seekTo).not.toHaveBeenCalled();
+      await user.keyboard("{Escape}");
+      await user.keyboard("{ArrowRight}");
+      expect(playbacks[0].seekTo).toHaveBeenCalledTimes(1);
     });
 
     it("Settings: Quality is read-only, Original or the lowered height", async () => {

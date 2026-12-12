@@ -8,6 +8,8 @@ describe("format", () => {
     expect(audioDetail({ index: 1, codec: "aac", language: "en", channels: 2, default: true })).toBe("Stereo · AAC");
     expect(audioDetail({ index: 1, codec: "weird", language: "en", channels: 3, default: true })).toBe("3 channels · WEIRD");
     expect(audioLabel({ index: 1, codec: "aac", language: "nl", channels: 6, default: true })).toBe("Dutch 5.1");
+    expect(audioLabel({ index: 1, codec: "aac", language: "en", channels: 2, default: true })).toBe("English stereo");
+    expect(audioLabel({ index: 1, codec: "aac", language: "en", channels: 1, default: true })).toBe("English mono");
   });
 
   it("subtitles: image, title, forced or nothing", () => {

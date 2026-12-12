@@ -191,10 +191,11 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   // ---- panels: one at a time ----
   const [panel, setPanel] = createSignal<"audio" | "settings" | null>(null);
   const panelButton = (p: "audio" | "settings") => root?.querySelector<HTMLElement>(`[aria-controls="${p === "audio" ? AUDIO_PANEL_ID : SETTINGS_PANEL_ID}"]`);
-  /** Like the TV: on the chosen audio track, or the first setting. */
+  /** Like the TV: on the chosen audio track, or the first setting (Subtitle size, never the Autoplay switch). */
   function focusInPanel(p: "audio" | "settings"): void {
     const el = root?.querySelector<HTMLElement>(`#${p === "audio" ? AUDIO_PANEL_ID : SETTINGS_PANEL_ID}`);
-    (el?.querySelector<HTMLElement>('[aria-checked="true"]') ?? el?.querySelector<HTMLElement>("button"))?.focus();
+    const chosen = p === "audio" ? el?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') : null;
+    (chosen ?? el?.querySelector<HTMLElement>("button"))?.focus();
   }
   function openPanel(p: "audio" | "settings"): void {
     setPanel(p);
@@ -416,6 +417,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
         break;
       case "ArrowLeft":
       case "ArrowRight":
+        if (target?.closest(".pl-panel")) return; // in a panel the arrows are not for the video
         e.preventDefault();
         seekBy(e.key === "ArrowLeft" ? -SEEK_KEY_S : SEEK_KEY_S);
         return;
