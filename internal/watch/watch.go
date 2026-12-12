@@ -200,13 +200,23 @@ func (w *Watcher) event(ev fsnotify.Event) {
 	}
 	w.mark(l.ID, time.Now())
 	if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
-		delete(w.dirs[l.ID], ev.Name)
+		w.unwatchTree(l.ID, ev.Name)
 	}
 	if ev.Has(fsnotify.Create) {
 		if fi, err := os.Lstat(ev.Name); err == nil && fi.IsDir() {
 			if err := w.watchTree(l.ID, ev.Name); err != nil {
 				w.log.Debug("watching a new folder failed", "library", l.ID, "path", ev.Name, "err", err)
 			}
+		}
+	}
+}
+
+// unwatchTree drops the watch of root and of every watched folder below it.
+func (w *Watcher) unwatchTree(id int64, root string) {
+	for d := range w.dirs[id] {
+		if d == root || strings.HasPrefix(d, root+string(filepath.Separator)) {
+			_ = w.fsw.Remove(d)
+			delete(w.dirs[id], d)
 		}
 	}
 }

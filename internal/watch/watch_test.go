@@ -314,3 +314,22 @@ func TestStops(t *testing.T) {
 	}
 	noScan(t, h.scans, 300*time.Millisecond)
 }
+
+func TestMovedOut(t *testing.T) {
+	root, l1, _ := twoLibs(t)
+	season := filepath.Join(l1.Path, "Show", "Season 1")
+	mkdirs(t, season, filepath.Join(root, "trash"))
+	h := start(t, fixed(l1), nil)
+	if err := os.Rename(filepath.Join(l1.Path, "Show"), filepath.Join(root, "trash", "Show")); err != nil {
+		t.Fatal(err)
+	}
+	waitScan(t, h.scans, 1, 2*time.Second)
+	noScan(t, h.scans, 300*time.Millisecond)
+	write(t, filepath.Join(root, "trash", "Show", "Season 1", "x.mkv"), "x")
+	noScan(t, h.scans, 500*time.Millisecond)
+	mkdirs(t, season)
+	waitScan(t, h.scans, 1, 2*time.Second)
+	noScan(t, h.scans, 300*time.Millisecond)
+	write(t, filepath.Join(season, "a.mkv"), "x")
+	waitScan(t, h.scans, 1, 2*time.Second)
+}
