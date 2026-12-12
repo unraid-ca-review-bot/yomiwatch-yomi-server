@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -100,4 +101,69 @@ func TestScreensaver(t *testing.T) {
 		t.Fatalf("items = %+v, want only %d", got.Items, a)
 	}
 	wantStatus(t, e.do(e.h, "GET", "/api/v1/screensaver", nil), http.StatusUnauthorized)
+}
+
+// GET /items/{id}/related: a movie's collection and similar movies;
+// similar is [] and collection absent without them; 404 item_not_found
+// for a title the profile cannot see.
+func TestItemRelated(t *testing.T) {
+	e := newEnv(t)
+	_, sesTok, pid := e.tvSession()
+	a, _ := e.movie("Alien", probeH264, "")
+	b, _ := e.movie("Aliens", probeH264, "")
+	other, _ := e.movie("Predator", probeH264, "")
+	bare, _ := e.movie("Bare", probeH264, "")
+	r, err := e.db.Exec(`INSERT INTO collections(tmdb_id, name) VALUES(8091, 'Alien Collection')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coll, _ := r.LastInsertId()
+	if _, err := e.db.Exec(`UPDATE items SET collection_id = ? WHERE id IN (?, ?)`, coll, a, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`INSERT INTO genres(id, name) VALUES(878, 'Science Fiction')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{a, b, other} {
+		if _, err := e.db.Exec(`INSERT INTO item_genres(item_id, genre_id, position) VALUES(?, 878, 0)`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := e.do(e.h, "GET", "/api/v1/items/"+itoa(a)+"/related", nil, withBearer(sesTok))
+	wantStatus(t, w, 200)
+	got := decodeBody[struct {
+		Collection *struct {
+			ID    int64  `json:"id"`
+			Name  string `json:"name"`
+			Items []struct {
+				ID    int64  `json:"id"`
+				Title string `json:"title"`
+			} `json:"items"`
+		} `json:"collection"`
+		Similar []struct {
+			ID int64 `json:"id"`
+		} `json:"similar"`
+	}](t, w)
+	if got.Collection == nil || got.Collection.ID != coll || got.Collection.Name != "Alien Collection" ||
+		len(got.Collection.Items) != 1 || got.Collection.Items[0].ID != b || got.Collection.Items[0].Title != "Aliens" ||
+		len(got.Similar) != 1 || got.Similar[0].ID != other {
+		t.Fatalf("related = %s", w.Body)
+	}
+
+	w = e.do(e.h, "GET", "/api/v1/items/"+itoa(bare)+"/related", nil, withBearer(sesTok))
+	wantStatus(t, w, 200)
+	if body := strings.TrimSpace(w.Body.String()); body != `{"similar":[]}` {
+		t.Fatalf("bare movie: body = %s", body)
+	}
+
+	e.rate(a, 16)
+	e.limit(pid, 12)
+	w = e.do(e.h, "GET", "/api/v1/items/"+itoa(a)+"/related", nil, withBearer(sesTok))
+	wantStatus(t, w, http.StatusNotFound)
+	wantError(t, w, "item_not_found")
+	w = e.do(e.h, "GET", "/api/v1/items/9999/related", nil, withBearer(sesTok))
+	wantStatus(t, w, http.StatusNotFound)
+	wantError(t, w, "item_not_found")
+	wantStatus(t, e.do(e.h, "GET", "/api/v1/items/"+itoa(bare)+"/related", nil), http.StatusUnauthorized)
 }
