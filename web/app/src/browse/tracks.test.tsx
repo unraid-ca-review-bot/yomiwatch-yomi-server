@@ -83,6 +83,24 @@ describe("audio & subtitles on the title page", () => {
     expect(panel.getAttribute("aria-modal")).toBeNull();
   });
 
+  it("labels a forced subtitle track with a Forced badge, a titled one with its title, without a dot", async () => {
+    const user = userEvent.setup();
+    const withFlags: Detail = {
+      ...movie,
+      subtitles: [
+        { index: 3, codec: "subrip", language: "nld", image: false, default: false, forced: true },
+        { index: 4, codec: "subrip", language: "eng", title: "SDH", image: false, default: false, forced: false },
+      ],
+    };
+    mountApp("/title/4", (c) => (c.path === "/api/v1/items/4" ? withFlags : undefined));
+    await user.click(await screen.findByRole("button", { name: "Audio & subtitles" }));
+    const panel = await screen.findByRole("dialog", { name: "Audio & subtitles" });
+    const subs = within(panel).getByRole("group", { name: "Subtitles" });
+    expect(within(subs).getByText("Forced").classList.contains("badge")).toBe(true);
+    expect(within(subs).getByRole("button", { name: /^English\b.*SDH$/ }).textContent).toBe("English, SDH");
+    expect(subs.textContent).not.toContain("·");
+  });
+
   /** A server that keeps the per-title choice and answers the detail's tracks from it. */
   const choosing = (start: Detail["tracks"]) => {
     let tracks = start;

@@ -8,7 +8,9 @@
 import { createSignal, createUniqueId, Index, onCleanup, onMount, Show, type JSX } from "solid-js";
 import type { AudioTrack, SubtitleTrack } from "@yomiwatch/sdk/api/types";
 import { t } from "../i18n";
-import { audioLabel, subtitleLabel } from "../player/format";
+import { audioLabel, languageName } from "../player/format";
+import { Badge } from "../ui/Badge";
+import { Meta } from "../ui/Meta";
 import { Dialog } from "../ui/Dialog";
 
 /** Room kept to the viewport's edges, and between the button and the panel. */
@@ -235,7 +237,13 @@ function TrackLists(props: TracksPanelProps & { ref?: (el: HTMLDivElement) => vo
   );
 }
 
-function Choice(props: { label: string; chosen: boolean; autofocus: boolean; onChoose: () => void }): JSX.Element {
+/** "Dutch", "Dutch" with a "Forced" badge, or "Dutch" and the track's title. */
+function subtitleLabel(s: SubtitleTrack): JSX.Element {
+  const extra = s.title || (s.forced && <Badge>{t("player.forced")}</Badge>);
+  return <Meta parts={[languageName(s.language), extra]} />;
+}
+
+function Choice(props: { label: JSX.Element; chosen: boolean; autofocus: boolean; onChoose: () => void }): JSX.Element {
   return (
     <button
       type="button"

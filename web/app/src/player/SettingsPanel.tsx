@@ -6,6 +6,7 @@ import { Show, type JSX } from "solid-js";
 import type { Decision } from "@yomiwatch/sdk/api/types";
 import type { KeyValueStore } from "@yomiwatch/sdk/storage";
 import { t } from "../i18n";
+import { Meta } from "../ui/Meta";
 import { playbackInfo, speedLabel } from "./format";
 
 export const SETTINGS_PANEL_ID = "pl-settings";
@@ -99,9 +100,9 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
               <span class="pl-info-key">{t("player.info.method")}</span>
               <span>{i().method}</span>
               <span class="pl-info-key">{t("player.info.video")}</span>
-              <span>{i().video}</span>
+              <Meta parts={i().video} />
               <span class="pl-info-key">{t("player.info.audio")}</span>
-              <span>{i().audio}</span>
+              <Meta parts={i().audio} />
               <span class="pl-info-key">{t("player.info.subtitles")}</span>
               <span>{i().subtitles}</span>
             </div>

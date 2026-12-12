@@ -5,6 +5,8 @@
 import { createUniqueId, For, Show, type JSX } from "solid-js";
 import type { AudioTrack, SubtitleTrack } from "@yomiwatch/sdk/api/types";
 import { t } from "../i18n";
+import { Badge } from "../ui/Badge";
+import { Meta } from "../ui/Meta";
 import { audioDetail, languageName, subtitleDetail } from "./format";
 
 export const AUDIO_PANEL_ID = "pl-audio";
@@ -36,7 +38,7 @@ export function AudioPanel(props: AudioPanelProps): JSX.Element {
             {(a) => (
               <Option
                 label={languageName(a.language)}
-                detail={audioDetail(a)}
+                detail={<Meta lead="none" parts={audioDetail(a)} />}
                 chosen={props.audioIndex === a.index}
                 onChoose={() => props.onAudio(a.index)}
               />
@@ -48,12 +50,12 @@ export function AudioPanel(props: AudioPanelProps): JSX.Element {
         {t("player.subtitles")}
       </div>
       <div class="pl-panel-group" role="radiogroup" aria-labelledby="pl-subs-head">
-        <Option label={t("player.subtitlesOff")} detail="" chosen={props.subtitleIndex === null} onChoose={() => props.onSubtitle(null)} />
+        <Option label={t("player.subtitlesOff")} chosen={props.subtitleIndex === null} onChoose={() => props.onSubtitle(null)} />
         <For each={props.subtitles}>
           {(s) => (
             <Option
               label={languageName(s.language)}
-              detail={subtitleDetail(s)}
+              detail={subtitleLine(s)}
               chosen={props.subtitleIndex === s.index}
               onChoose={() => props.onSubtitle(s.index)}
             />
@@ -72,8 +74,15 @@ export function AudioPanel(props: AudioPanelProps): JSX.Element {
   );
 }
 
+/** A subtitle track's second line: a "Forced" flag as a Badge, else the note or title; undefined for none. */
+function subtitleLine(s: SubtitleTrack): JSX.Element | undefined {
+  const d = subtitleDetail(s);
+  if (d.forced) return <Badge>{d.text}</Badge>;
+  return d.text || undefined;
+}
+
 /** A track: the language is its name, the detail line its description. */
-function Option(props: { label: string; detail: string; chosen: boolean; onChoose: () => void }): JSX.Element {
+function Option(props: { label: string; detail?: JSX.Element; chosen: boolean; onChoose: () => void }): JSX.Element {
   const labelId = createUniqueId();
   const detailId = createUniqueId();
   return (

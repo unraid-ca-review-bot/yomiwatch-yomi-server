@@ -4,20 +4,20 @@ import { audioDetail, audioLabel, playbackInfo, speedLabel, subtitleDetail } fro
 
 describe("format", () => {
   it("audio: channels and codec", () => {
-    expect(audioDetail({ index: 1, codec: "eac3", language: "en", channels: 6, default: true })).toBe("5.1 · Dolby Digital Plus");
-    expect(audioDetail({ index: 1, codec: "aac", language: "en", channels: 2, default: true })).toBe("Stereo · AAC");
-    expect(audioDetail({ index: 1, codec: "weird", language: "en", channels: 3, default: true })).toBe("3 channels · WEIRD");
+    expect(audioDetail({ index: 1, codec: "eac3", language: "en", channels: 6, default: true })).toEqual(["5.1", "Dolby Digital Plus"]);
+    expect(audioDetail({ index: 1, codec: "aac", language: "en", channels: 2, default: true })).toEqual(["Stereo", "AAC"]);
+    expect(audioDetail({ index: 1, codec: "weird", language: "en", channels: 3, default: true })).toEqual(["3 channels", "WEIRD"]);
     expect(audioLabel({ index: 1, codec: "aac", language: "nl", channels: 6, default: true })).toBe("Dutch 5.1");
     expect(audioLabel({ index: 1, codec: "aac", language: "en", channels: 2, default: true })).toBe("English stereo");
     expect(audioLabel({ index: 1, codec: "aac", language: "en", channels: 1, default: true })).toBe("English mono");
   });
 
-  it("subtitles: image, title, forced or nothing", () => {
+  it("subtitles: image note, title, a forced flag or nothing", () => {
     const s = { index: 2, codec: "subrip", language: "en", image: false, default: false, forced: false };
-    expect(subtitleDetail(s)).toBe("");
-    expect(subtitleDetail({ ...s, forced: true })).toBe("Forced");
-    expect(subtitleDetail({ ...s, title: "SDH", forced: true })).toBe("SDH");
-    expect(subtitleDetail({ ...s, image: true, title: "SDH" })).toBe("Image subtitles · video will be transcoded");
+    expect(subtitleDetail(s)).toEqual({ text: "" });
+    expect(subtitleDetail({ ...s, forced: true })).toEqual({ text: "Forced", forced: true });
+    expect(subtitleDetail({ ...s, title: "SDH", forced: true })).toEqual({ text: "SDH" });
+    expect(subtitleDetail({ ...s, image: true, title: "SDH" })).toEqual({ text: "Image subtitles. The video will be transcoded." });
   });
 
   it("playback info", () => {
@@ -31,8 +31,8 @@ describe("format", () => {
       subtitleIndex: 4,
       warnings: [],
     };
-    expect(playbackInfo(d)).toEqual({ method: "Video converted by the server", video: "HEVC · transcoded", audio: "Original", subtitles: "Burned in" });
-    expect(playbackInfo({ ...d, videoCodec: "h264", audioCodec: "eac3", subtitle: "" })).toMatchObject({ video: "H.264 · transcoded", audio: "E-AC-3 · 5.1", subtitles: "Off" });
+    expect(playbackInfo(d)).toEqual({ method: "Video converted by the server", video: ["HEVC", "Transcoded"], audio: ["Original"], subtitles: "Burned in" });
+    expect(playbackInfo({ ...d, videoCodec: "h264", audioCodec: "eac3", subtitle: "" })).toMatchObject({ video: ["H.264", "Transcoded"], audio: ["E-AC-3", "5.1"], subtitles: "Off" });
   });
 
   it("speed", () => {

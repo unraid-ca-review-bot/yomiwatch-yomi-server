@@ -49,3 +49,18 @@ screen, new or changed behavior a user can notice.
 - **Not released yet** (still under `[Unreleased]`): commit on `main` of the docs only; it goes
   live with the release.
 - Not needed for internal changes (tests, refactoring, CI, tooling, developer docs).
+
+## Separators in UI text
+
+The middle dot "·" no longer glues texts together; the same rules hold in yomi-tv, yomi-ios and
+yomi-connect.
+
+- **Season and episode code:** the only place for the dot: `S4 · E7`. What comes with it (time
+  left, a title, "New") follows the rules below, never `S4 · E7 · …`.
+- **Facts side by side** (kind and year, runtime, language and codec): separate parts with space,
+  no glyph. The lead part in the normal text colour, the rest dimmed; a hidden ", " between parts
+  for screen readers. Use `Meta` (`web/app/src/ui/Meta.tsx`, `web/admin/src/components/Meta.tsx`).
+- **Flags** (New, Forced, Default, 4K, HDR10, With PIN): a label, `Badge`. New is filled in the
+  accent colour, the others are outlined.
+- **Notes are sentences** with normal punctuation: "Link created. It works once, until …".
+- **No separators in translation strings:** each part is its own string; the layout joins them.

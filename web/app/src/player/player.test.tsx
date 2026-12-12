@@ -130,7 +130,9 @@ describe("player", () => {
     const { playbacks } = mount("/watch/5?t=600", { 5: episode(5) });
     await waitFor(() => expect(playbacks[0]?.start).toHaveBeenCalledWith(5, 600));
     expect(await screen.findByText("The Rings of Power")).toBeTruthy();
-    expect(screen.getByText("S2 · E3 · Episode 5")).toBeTruthy();
+    // The code dimmed, the episode title as the lead: two parts, no dot between them.
+    expect(screen.getByText("S2 · E3").classList.contains("meta-lead")).toBe(false);
+    expect(screen.getByText("Episode 5").classList.contains("meta-lead")).toBe(true);
   });
 
   it("space toggles pause", async () => {
@@ -235,7 +237,7 @@ describe("player", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const m = mount(`/watch/5?t=${at}`, { 5: episode(5, over), 7: episode(7) });
       await waitFor(() => expect(m.playbacks[0]?.state().kind).toBe("playing"));
-      await screen.findByText("S2 · E3 · Episode 5");
+      await screen.findByText("Episode 5");
       return m;
     }
     afterEach(() => vi.useRealTimers());
@@ -305,7 +307,7 @@ describe("player", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...FAKE] });
       const m = mount(`/watch/5?t=${at}`, { 5: episode(5, { nextEpisode: next, ...over }), 7: episode(7) });
       await waitFor(() => expect(m.playbacks[0]?.state().kind).toBe("playing"));
-      await screen.findByText("S2 · E3 · Episode 5");
+      await screen.findByText("Episode 5");
       return m;
     }
     afterEach(() => vi.useRealTimers());
@@ -472,7 +474,7 @@ describe("player", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, toFake: [...FAKE] });
       const { playbacks } = mount("/watch/5?t=3800", { 5: episode(5) });
       await waitFor(() => expect(playbacks[0]?.state().kind).toBe("playing"));
-      await screen.findByText("S2 · E3 · Episode 5");
+      await screen.findByText("Episode 5");
       await at(playbacks[0], 3815);
       expect(card()).toBeNull();
       playbacks[0].setState({ kind: "ended" });
@@ -533,12 +535,24 @@ describe("player", () => {
       const panel = screen.getByRole("region", { name: "Audio & subtitles" });
       const english = within(within(panel).getByRole("radiogroup", { name: "AUDIO" })).getByRole("radio", { name: "English" });
       expect(english.getAttribute("aria-checked")).toBe("true");
-      expect(english.textContent).toContain("5.1 · Dolby Digital Plus");
+      // Channels and codec as two parts, no dot between them (a hidden comma for screen readers).
+      expect(english.textContent).toContain("5.1, Dolby Digital Plus");
+      expect(english.textContent).not.toContain("·");
       const subs = within(within(panel).getByRole("radiogroup", { name: "SUBTITLES" })).getAllByRole("radio");
-      expect(subs.map((r) => r.textContent)).toEqual(["Off", "EnglishSDH", "Dutch", "GermanImage subtitles · video will be transcoded"]);
+      expect(subs.map((r) => r.textContent)).toEqual(["Off", "EnglishSDH", "Dutch", "GermanImage subtitles. The video will be transcoded."]);
       expect(subs.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false"]);
       expect(panel.querySelectorAll("[data-chosen]")).toHaveLength(2);
       expect(within(panel).queryByRole("button", { name: "Use profile default" })).toBeNull();
+    });
+
+    it("Audio & subtitles: a forced subtitle track has a Forced badge as its detail", async () => {
+      const { user } = await open({
+        subtitles: [{ index: 2, codec: "subrip", language: "nl", image: false, default: false, forced: true }],
+      });
+      await user.click(screen.getByRole("button", { name: "Audio & subtitles" }));
+      const panel = screen.getByRole("region", { name: "Audio & subtitles" });
+      const subs = within(panel).getByRole("radiogroup", { name: "SUBTITLES" });
+      expect(within(subs).getByText("Forced").classList.contains("badge")).toBe(true);
     });
 
     it("Use profile default shows only for a title's own choice and goes back to the profile's tracks", async () => {
@@ -607,7 +621,7 @@ describe("player", () => {
       cleanup();
       const again = await open({}, { ...decision, quality: { height: 480, kbps: 2000 } });
       const p2 = await settings(again.user);
-      expect(within(p2).getByText("480p · matched to the connection").closest("button")).toBeNull();
+      expect(within(p2).getByText("480p, matched to the connection").closest("button")).toBeNull();
     });
 
     it("Subtitle size cycles Small, Normal, Large, is stored and sizes the subtitles", async () => {
@@ -692,7 +706,7 @@ describe("player", () => {
       const panel = await settings(user);
       expect(within(panel).getByText("PLAYBACK INFO")).toBeTruthy();
       const info = within(panel).getByText("Method").parentElement as HTMLElement;
-      expect(info.textContent).toBe("MethodAudio converted by the serverVideoOriginalAudioAAC · StereoSubtitlesText");
+      expect(info.textContent).toBe("MethodAudio converted by the serverVideoOriginalAudioAAC, StereoSubtitlesText");
     });
   });
 
