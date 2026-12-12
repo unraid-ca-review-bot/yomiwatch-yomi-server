@@ -6,7 +6,7 @@
 // requested) on a free port. Yomi Connect points at a closed local port,
 // so nothing goes out to the network.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -116,6 +116,10 @@ function makeVideo(path: string, cwd: string): void {
     ],
     cwd,
   );
+  // An old modification time: the scanner leaves a file written in the last
+  // 10 seconds alone (it may still be copied), and the tests scan at once.
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(path, old, old);
 }
 
 /** The server could not bind its port (taken since freePort checked it). */

@@ -1078,4 +1078,10 @@ func TestRecentlyWrittenFileWaits(t *testing.T) {
 	if r := e.scan(movies); r != (Result{Updated: 1}) {
 		t.Fatalf("old file: %+v", r)
 	}
+	// An mtime in the future (a clock that is off) is not "being written".
+	q := e.write("movies/Arrival (2016).mkv", "b")
+	set(q, -time.Hour)
+	if r := e.scan(movies); r != (Result{Added: 1}) {
+		t.Fatalf("future mtime: %+v", r)
+	}
 }

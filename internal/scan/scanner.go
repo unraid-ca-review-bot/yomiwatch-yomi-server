@@ -107,7 +107,8 @@ func (s *Scanner) clearProgress(lib int64) {
 }
 
 // writeSettle is how many seconds a video file must have been left alone
-// before a scan probes it: a younger file is taken to be still written.
+// before a scan probes it: a younger file is taken to be still written. A
+// modification time in the future (a clock that is off) does not count.
 const writeSettle = 10
 
 type foundFile struct {
@@ -179,7 +180,7 @@ func (s *Scanner) apply(ctx context.Context, libraryID int64, kind, root string,
 		}
 		k, exists := known[f.path]
 		delete(known, f.path)
-		if now.Unix()-f.mtime < writeSettle {
+		if age := now.Unix() - f.mtime; age >= 0 && age < writeSettle {
 			// Probably still being written (copied): leave it as it is
 			// (a new file is not added) until a later scan.
 			onFile(i + 1)
