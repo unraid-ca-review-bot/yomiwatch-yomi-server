@@ -538,6 +538,11 @@
   transform: translateX(16px);
   background: #0b0d10;
 }
+@media (prefers-reduced-motion: reduce) {
+  .pl-switch-knob {
+    transition: none;
+  }
+}
 
 .pl-info {
   margin: 14px 2px 0;
