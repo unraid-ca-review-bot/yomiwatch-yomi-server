@@ -2267,4 +2267,45 @@ func TestQueueNewWithoutProvider(t *testing.T) {
 	if got := e.w.takePendingItems(); len(got) != 0 {
 		t.Fatalf("queued without a provider: %v", got)
 	}
+	// Switching a provider on later does not queue what was added while
+	// it was off: the watermark moved on.
+	e.exec(`UPDATE settings SET value = '[{"id":"opensubtitles","enabled":true}]' WHERE key = 'subtitle_providers'`)
+	later, _, _ := e.movie("Later", 3, probeRef, e.now.Unix()+120)
+	e.w.QueueNew(e.ctx)
+	if got := e.w.takePendingItems(); !slices.Equal(got, []int64{later}) {
+		t.Fatalf("queued %v, want [%d]", got, later)
+	}
+}
+
+// A title added in the very second the worker was created is new.
+func TestQueueNewAtCreation(t *testing.T) {
+	e := newEnv(t)
+	id, _, _ := e.movie("Now", 2, probeRef, e.now.Unix())
+	e.w.QueueNew(e.ctx)
+	if got := e.w.takePendingItems(); !slices.Equal(got, []int64{id}) {
+		t.Fatalf("queued %v, want [%d]", got, id)
+	}
+}
+
+// A big import queues only the newest titles; the rest wait for the run
+// times and are not queued by a later call either.
+func TestQueueNewCap(t *testing.T) {
+	e := newEnv(t)
+	start := e.now.Unix()
+	var ids []int64
+	for i := range newCap + 5 {
+		r := e.exec(`INSERT INTO items(kind, library_id, title, added_at) VALUES('movie', ?, 'M', ?)`, e.lib, start+1+int64(i/2))
+		id, _ := r.LastInsertId()
+		ids = append(ids, id)
+	}
+	e.w.QueueNew(e.ctx)
+	got := e.w.takePendingItems()
+	slices.Sort(got)
+	if want := ids[5:]; !slices.Equal(got, want) {
+		t.Fatalf("queued %v, want the newest %d: %v", got, newCap, want)
+	}
+	e.w.QueueNew(e.ctx)
+	if got := e.w.takePendingItems(); len(got) != 0 {
+		t.Fatalf("queued the rest later: %v", got)
+	}
 }

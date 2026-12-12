@@ -704,7 +704,7 @@ Fields marked **ro** can only be read; leave a field out of `PUT` to keep its va
 | `announceLan` | `false` = do not announce on the local network (Bonjour, for the iPhone app; default `true`) |
 | `subtitleLanguages` | up to 6 ISO 639-1 codes like `["nl", "en"]`, lower-cased and without duplicates. Default: the language of `metadataLanguage` (`nl-NL` gives `nl`); `[]` = none |
 | `subtitleAudioSync` | `false` = never check subtitles against the audio (default `true`); only videos without an embedded text subtitle are checked that way, which reads the audio once per video |
-| `subtitleTimes` | 1–6 times of day `HH:MM` (24 hours, server local time) at which subtitles are searched, sorted; default `["03:00", "15:00"]`. New movies and episodes are also searched right after the scan that added them (after its TMDB enrichment) |
+| `subtitleTimes` | 1–6 times of day `HH:MM` (24 hours, server local time) at which subtitles are searched, sorted; default `["03:00", "15:00"]`. New movies and episodes are also searched right after the scan that added them (after its TMDB enrichment), the newest 50; the rest of a bigger batch waits for these times |
 
 #### Internet
 

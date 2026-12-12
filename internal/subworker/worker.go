@@ -486,15 +486,26 @@ func (w *Worker) SearchNow(ctx context.Context, itemID int64) error {
 	return nil
 }
 
+// newCap is the most new titles QueueNew queues at a time: a queued run
+// has no time budget and does not yield between titles, so a big import
+// (a whole new library) waits for the run times instead of holding the
+// worker, and the admin's Search now and Check again, for hours.
+const newCap = 50
+
 // QueueNew queues the movies and episodes added since the last call (since
 // the worker was created, at first, so a restart does not queue the whole
-// library), for a run right away: the scans call it after their TMDB
-// enrichment, so new titles need not wait for the next run time. Without
-// an active provider it does nothing.
+// library), the newest newCap of them, for a run right away: the scans
+// call it after their TMDB enrichment, so new titles need not wait for the
+// next run time. Without an active provider nothing is queued, but the
+// watermark still moves on, so switching one on later does not queue all
+// that was added since the start.
+//
+// added_at is the scanner's clock at the insert, and only one scan writes
+// at a time (scan.ErrBusy), so items appear in added_at order: one
+// committed after a call has an added_at no older than the watermark. The
+// items already seen at the watermark's second are kept, so one added
+// later in that same second is still new.
 func (w *Worker) QueueNew(ctx context.Context) {
-	if !w.enabled(ctx) {
-		return
-	}
 	w.newMu.Lock()
 	defer w.newMu.Unlock()
 	fail := func(err error) {
@@ -503,7 +514,7 @@ func (w *Worker) QueueNew(ctx context.Context) {
 		}
 	}
 	rows, err := w.rd.QueryContext(ctx, `SELECT id, added_at FROM items
-		WHERE kind IN ('movie', 'episode') AND added_at >= ?`, w.newMark)
+		WHERE kind IN ('movie', 'episode') AND added_at >= ? ORDER BY added_at DESC, id DESC`, w.newMark)
 	if err != nil {
 		fail(err)
 		return
@@ -533,7 +544,10 @@ func (w *Worker) QueueNew(ctx context.Context) {
 		return
 	}
 	w.newMark, w.newSeen = mark, seen
-	w.queue(ids)
+	if !w.enabled(ctx) {
+		return
+	}
+	w.queue(ids[:min(len(ids), newCap)]) // newest first
 }
 
 // SyncNow queues a movie or episode for checking its subtitles again

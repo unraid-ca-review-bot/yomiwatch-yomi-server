@@ -80,9 +80,10 @@ type Service interface {
 	Status(ctx context.Context) (Status, error)
 	// SearchNow queues the played files of a movie, episode, season or series.
 	SearchNow(ctx context.Context, itemID int64) error
-	// QueueNew queues the movies and episodes added since its last call,
-	// so their subtitles are searched right away; the scans call it after
-	// their TMDB enrichment. Without an active provider it does nothing.
+	// QueueNew queues the newest movies and episodes added since its last
+	// call (at most 50), so their subtitles are searched right away; the
+	// scans call it after their TMDB enrichment. Without an active
+	// provider nothing is queued.
 	QueueNew(ctx context.Context)
 	// Reject drops a subtitle and queues the next candidate; it works
 	// without an active provider too (nothing is queued then).
