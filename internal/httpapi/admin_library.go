@@ -1226,6 +1226,8 @@ type adminFileJSON struct {
 
 	SubtitleFiles []adminSubtitleJSON    `json:"subtitleFiles"` // sidecar, downloaded and corrected files
 	SubtitleJobs  []adminSubtitleJobJSON `json:"subtitleJobs"`  // last search per wanted language
+
+	Segments *adminSegmentsJSON `json:"segments,omitempty"` // the played file only
 }
 
 type adminSeasonJSON struct {
@@ -1356,6 +1358,7 @@ func (a *API) adminSeasons(ctx context.Context, seriesID int64, langs []string) 
 	if err != nil {
 		return nil, err
 	}
+	var all [][]adminFileJSON
 	for i := range seasons {
 		for j := range seasons[i].Episodes {
 			ep := &seasons[i].Episodes[j]
@@ -1363,7 +1366,11 @@ func (a *API) adminSeasons(ctx context.Context, seriesID int64, langs []string) 
 			attachSubtitles(ep.Files, fs)
 			ep.SubtitleStatus, _ = playedSubtitleStatus(files[ep.ID], fs, langs)
 			ep.DurationS = playedDuration(files[ep.ID])
+			all = append(all, ep.Files)
 		}
+	}
+	if err := a.attachSegments(ctx, all...); err != nil {
+		return nil, err
 	}
 	return seasons, nil
 }
@@ -1407,6 +1414,7 @@ func (a *API) getAdminItem(w http.ResponseWriter, r *http.Request) {
 			if fs, err = a.loadFileSubs(ctx, fileIDsOf(files)); err == nil {
 				attachSubtitles(d.Files, fs)
 				d.SubtitleStatus, _ = playedSubtitleStatus(files[id], fs, d.SubtitleLanguages)
+				err = a.attachSegments(ctx, d.Files)
 			}
 		}
 	} else {

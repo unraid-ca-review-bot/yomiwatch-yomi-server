@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/yomiwatch/yomi-server/internal/apierr"
 	"github.com/yomiwatch/yomi-server/internal/providers"
@@ -153,4 +154,72 @@ func (a *API) queueSegments(ctx context.Context, id int64, kind string) {
 	case !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil:
 		a.log.Warn("checking the segment lookup failed", "item", id, "err", err)
 	}
+}
+
+// adminSegmentsJSON is what the played file of an item has per source and
+// what is used from it.
+type adminSegmentsJSON struct {
+	Used    []segments.Used          `json:"used"`
+	Sources []adminSegmentSourceJSON `json:"sources"`
+}
+
+type adminSegmentSourceJSON struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Enabled   bool           `json:"enabled"`
+	Result    *string        `json:"result"`    // null: never looked up
+	CheckedAt *time.Time     `json:"checkedAt"` // null: never
+	Segments  []segments.Row `json:"segments"`
+}
+
+// attachSegments fills Segments of the playable file in each of the given
+// slices, with one report for all of them.
+func (a *API) attachSegments(ctx context.Context, lists ...[]adminFileJSON) error {
+	durations := map[int64]float64{}
+	for _, files := range lists {
+		for _, f := range files {
+			if f.Playable {
+				durations[f.ID] = f.DurationS
+			}
+		}
+	}
+	if len(durations) == 0 {
+		return nil
+	}
+	named := a.segmentSources(a.subGetter(ctx))
+	srcs := make([]segments.Source, len(named))
+	for i, s := range named {
+		srcs[i] = segments.Source{ID: s.ID, Enabled: s.Enabled}
+	}
+	reports, err := segments.Report(ctx, a.rd, durations, srcs)
+	if err != nil {
+		return err
+	}
+	for _, files := range lists {
+		for i := range files {
+			f := &files[i]
+			if !f.Playable {
+				continue
+			}
+			r := reports[f.ID]
+			j := &adminSegmentsJSON{Used: r.Used, Sources: make([]adminSegmentSourceJSON, len(r.Sources))}
+			for k, sr := range r.Sources {
+				o := adminSegmentSourceJSON{ID: sr.ID, Enabled: sr.Enabled, Segments: sr.Rows}
+				if k < len(named) {
+					o.Name = named[k].Name
+				}
+				if sr.Result != "" {
+					res := sr.Result
+					o.Result = &res
+				}
+				if !sr.CheckedAt.IsZero() {
+					t := sr.CheckedAt
+					o.CheckedAt = &t
+				}
+				j.Sources[k] = o
+			}
+			f.Segments = j
+		}
+	}
+	return nil
 }

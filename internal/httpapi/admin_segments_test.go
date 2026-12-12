@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"sync"
@@ -187,4 +189,136 @@ func TestItemDetailQueuesSegments(t *testing.T) {
 	_, sesTok, _ = e.tvSession()
 	m, _ = e.movie("Film", probeH264, "")
 	wantStatus(t, e.do(e.h, "GET", "/api/v1/items/"+itoa(m), nil, withBearer(sesTok)), http.StatusOK)
+}
+
+type itemSegmentsOut struct {
+	Used []struct {
+		Kind   string   `json:"kind"`
+		StartS float64  `json:"startS"`
+		EndS   *float64 `json:"endS"`
+		Auto   bool     `json:"auto"`
+		Source string   `json:"source"`
+	} `json:"used"`
+	Sources []struct {
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		Enabled   bool            `json:"enabled"`
+		Result    *string         `json:"result"`
+		CheckedAt *string         `json:"checkedAt"`
+		Segments  []segmentRowOut `json:"segments"`
+	} `json:"sources"`
+}
+
+type segmentRowOut struct {
+	Kind    string   `json:"kind"`
+	StartS  float64  `json:"startS"`
+	EndS    *float64 `json:"endS"`
+	Certain bool     `json:"certain"`
+	Used    bool     `json:"used"`
+	Fits    bool     `json:"fits"`
+}
+
+func TestAdminItemSegmentsMovie(t *testing.T) {
+	e := segmentsEnv(t, &fakeSegments{})
+	item, file := e.movie("Alpha", probeH264, "")
+	res, err := e.db.Exec(`INSERT INTO files(item_id, path, probe_json, problem) VALUES(?, '/media/movies/Alpha-bad.mkv', '', 'unreadable')`, item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad, _ := res.LastInsertId()
+	e.mustExec(`INSERT INTO segments(file_id, source, kind, start_s, end_s, certain) VALUES(?, 'chapters', 'intro', 10, 60, 1)`, file)
+	e.mustExec(`INSERT INTO segment_lookups(file_id, source, checked_at, result) VALUES(?, 'theintrodb', 1700000000, 'not_found')`, file)
+	w := e.adminDo("GET", "/items/"+itoa(item), nil)
+	wantStatus(t, w, http.StatusOK)
+	d := decodeBody[struct {
+		Files []struct {
+			ID       int64            `json:"id"`
+			Segments *itemSegmentsOut `json:"segments"`
+			Raw      map[string]any   `json:"-"`
+		} `json:"files"`
+	}](t, w)
+	var raw struct {
+		Files []map[string]any `json:"files"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &raw)
+	for i := range d.Files {
+		d.Files[i].Raw = raw.Files[i]
+	}
+	var got *itemSegmentsOut
+	for _, f := range d.Files {
+		if f.ID == bad {
+			if f.Segments != nil || f.Raw["segments"] != nil {
+				t.Fatalf("problem file has segments: %s", w.Body)
+			}
+		} else if f.ID == file {
+			got = f.Segments
+		}
+	}
+	if got == nil || len(got.Used) != 1 || got.Used[0].Kind != "intro" || got.Used[0].StartS != 10 ||
+		got.Used[0].EndS == nil || *got.Used[0].EndS != 60 || got.Used[0].Auto || got.Used[0].Source != "chapters" {
+		t.Fatalf("segments = %s", w.Body)
+	}
+	if len(got.Sources) != 3 {
+		t.Fatalf("sources = %+v", got.Sources)
+	}
+	for i, want := range [][2]string{{"chapters", "Chapters"}, {"theintrodb", "TheIntroDB"}, {"audio", "Audio analysis"}} {
+		if got.Sources[i].ID != want[0] || got.Sources[i].Name != want[1] || !got.Sources[i].Enabled {
+			t.Fatalf("source %d = %+v", i, got.Sources[i])
+		}
+	}
+	if r := got.Sources[0]; len(r.Segments) != 1 || !r.Segments[0].Used || !r.Segments[0].Certain {
+		t.Fatalf("chapters = %+v", r)
+	}
+	if r := got.Sources[1]; r.Result == nil || *r.Result != "not_found" || r.CheckedAt == nil || len(r.Segments) != 0 {
+		t.Fatalf("theintrodb = %+v", r)
+	}
+	if r := got.Sources[2]; r.Result != nil || r.CheckedAt != nil || r.Segments == nil || len(r.Segments) != 0 {
+		t.Fatalf("audio = %+v", r)
+	}
+	if !bytes.Contains(w.Body.Bytes(), []byte(`"result":null,"checkedAt":null,"segments":[]`)) {
+		t.Fatalf("nulls missing: %s", w.Body)
+	}
+}
+
+func TestAdminItemSegmentsEpisodes(t *testing.T) {
+	e := segmentsEnv(t, &fakeSegments{})
+	series, season, ep1 := e.series("Show")
+	_, f1 := e.addEpisode(season, 1, 2, "Two", probeH264, "")
+	_ = ep1
+	var withRows int64
+	e.db.QueryRow(`SELECT id FROM files WHERE item_id = ?`, ep1).Scan(&withRows)
+	e.mustExec(`INSERT INTO segments(file_id, source, kind, start_s, end_s, certain) VALUES(?, 'chapters', 'intro', 5, 50, 1)`, withRows)
+	w := e.adminDo("GET", "/items/"+itoa(series), nil)
+	wantStatus(t, w, http.StatusOK)
+	d := decodeBody[struct {
+		Seasons []struct {
+			Episodes []struct {
+				Files []struct {
+					ID       int64            `json:"id"`
+					Playable bool             `json:"playable"`
+					Segments *itemSegmentsOut `json:"segments"`
+				} `json:"files"`
+			} `json:"episodes"`
+		} `json:"seasons"`
+	}](t, w)
+	n := 0
+	for _, s := range d.Seasons {
+		for _, ep := range s.Episodes {
+			for _, f := range ep.Files {
+				if !f.Playable {
+					continue
+				}
+				n++
+				if f.Segments == nil || len(f.Segments.Sources) != 3 || f.Segments.Used == nil {
+					t.Fatalf("file %d segments = %+v in %s", f.ID, f.Segments, w.Body)
+				}
+				if f.ID == withRows && len(f.Segments.Used) != 1 || f.ID == f1 && len(f.Segments.Used) != 0 {
+					t.Fatalf("file %d used = %+v", f.ID, f.Segments.Used)
+				}
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("playable files = %d", n)
+	}
 }
