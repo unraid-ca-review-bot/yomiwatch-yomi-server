@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TvApi } from "@yomiwatch/sdk/api/tv";
-import type { Decision, Detail } from "@yomiwatch/sdk/api/types";
+import type { Decision, Detail, Segment } from "@yomiwatch/sdk/api/types";
 import type { Playback, PlaybackApi, PlaybackState } from "@yomiwatch/sdk/player/session";
 import { errorText } from "../i18n";
 import { SessionContext, type WebSession } from "../state/session";
@@ -27,10 +27,12 @@ interface FakePlayback extends Playback {
   seekTo: ReturnType<typeof vi.fn<Playback["seekTo"]>>;
 }
 
-function fakePlayback(durationS: number, dec: Decision | null = null): FakePlayback {
+/** startSkip: the certain recap start() opens after, as the real session does when the start falls in it. */
+function fakePlayback(durationS: number, dec: Decision | null = null, startSkip: Segment | null = null): FakePlayback {
   const [state, setState] = createSignal<PlaybackState>({ kind: "loading" });
   const [decision] = createSignal<Decision | null>(dec);
   let pos = 0;
+  let skipped: Segment | null = null;
   const fake: FakePlayback = {
     itemId: 0,
     state,
@@ -39,9 +41,11 @@ function fakePlayback(durationS: number, dec: Decision | null = null): FakePlayb
     setPosition: (s) => (pos = s),
     position: () => pos,
     duration: () => durationS,
+    startSkip: () => skipped,
     start: vi.fn(async (id: number, at: number) => {
       fake.itemId = id;
-      pos = at;
+      skipped = startSkip;
+      pos = startSkip ? (startSkip.endS ?? durationS) : at;
       setState({ kind: "playing" });
     }),
     togglePause: vi.fn(() => setState({ kind: state().kind === "playing" ? "paused" : "playing" })),
@@ -80,6 +84,7 @@ function mount(
     decision?: Decision;
     trackChoice?: (id: number, c: { audioLanguage: string; subtitleLanguage: string }) => Promise<void>;
     clearTrackChoice?: (id: number) => Promise<void>;
+    startSkip?: Segment;
   } = {},
 ) {
   vi.stubGlobal("scrollTo", () => {});
@@ -87,7 +92,7 @@ function mount(
   window.history.pushState({}, "", "/web" + path);
   const playbacks: FakePlayback[] = [];
   const makePlayback = vi.fn((_video: HTMLVideoElement, _api: PlaybackApi, _profileId: number) => {
-    const p = fakePlayback(3840, opts.decision ?? null);
+    const p = fakePlayback(3840, opts.decision ?? null, opts.startSkip ?? null);
     playbacks.push(p);
     return p;
   });
@@ -233,9 +238,9 @@ describe("player", () => {
   });
 
   describe("segments", () => {
-    async function play(over: Partial<Detail>, at = 0) {
+    async function play(over: Partial<Detail>, at = 0, startSkip?: Segment) {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      const m = mount(`/watch/5?t=${at}`, { 5: episode(5, over), 7: episode(7) });
+      const m = mount(`/watch/5?t=${at}`, { 5: episode(5, over), 7: episode(7) }, { startSkip });
       await waitFor(() => expect(m.playbacks[0]?.state().kind).toBe("playing"));
       await screen.findByText("Episode 5");
       return m;
@@ -284,6 +289,30 @@ describe("player", () => {
       playbacks[0].setState({ kind: "playing" });
       await vi.advanceTimersByTimeAsync(600);
       expect(playbacks[0].seekTo).toHaveBeenCalledWith(60);
+    });
+
+    it("started right after a certain recap: a notice once, no seek", async () => {
+      const recap: Segment = { kind: "recap", startS: 0, endS: 60, auto: true };
+      const { playbacks } = await play({ segments: [recap] }, 0, recap);
+      expect(await screen.findByText("Recap skipped")).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(screen.queryByText("Recap skipped")).toBeNull();
+      playbacks[0].setState({ kind: "paused" });
+      playbacks[0].setState({ kind: "playing" });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(screen.queryByText("Recap skipped")).toBeNull(); // once, not on every play
+      expect(playbacks[0].seekTo).not.toHaveBeenCalled();
+    });
+
+    it("started right after a certain recap: going back into it plays it", async () => {
+      const recap: Segment = { kind: "recap", startS: 0, endS: 60, auto: true };
+      const { playbacks } = await play({ segments: [recap] }, 0, recap);
+      await vi.advanceTimersByTimeAsync(600);
+      playbacks[0].setPosition(0);
+      await vi.advanceTimersByTimeAsync(600);
+      playbacks[0].setPosition(5);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(playbacks[0].seekTo).not.toHaveBeenCalled();
     });
 
     it("offers a button for an uncertain recap", async () => {
