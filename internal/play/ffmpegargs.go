@@ -22,7 +22,14 @@ const (
 	// ffmpeg's zscale filter).
 	TonemapCPUChain = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
 	tonemapVAAPI    = "tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709"
-	tonemapQSV      = "vpp_qsv=tonemap=1:format=nv12"
+	// tonemapX converts PQ HDR to SDR bt709 with jellyfin-ffmpeg's SIMD
+	// tonemapx; the output pixel format follows. Measured on an i7-12700K
+	// (UHD 770), 4K HEVC HDR10 to hevc_vaapi: tonemap_vaapi gave half the
+	// brightness of the zscale/hable chain and ran at 0.97x realtime,
+	// tonemapx about the same brightness as hable at 1.34x (the encoder is
+	// the limit) and the zscale chain 0.71x.
+	tonemapX   = "tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format="
+	tonemapQSV = "vpp_qsv=tonemap=1:format=nv12"
 )
 
 // BuildArgs builds the ffmpeg arguments for an fMP4 HLS stream in outDir.
@@ -176,8 +183,12 @@ func videoFilter(d Decision, hwInfo hw.Hardware, burnIn bool) (pre, post string)
 	var p, q []string
 	hdr := d.SourceHDR != ""
 	hwKind := hwInfo.Kind == "vaapi" || hwInfo.Kind == "qsv"
-	// tonemap_vaapi/vpp_qsv are aimed at PQ; HLG and burn-in go through the CPU.
-	hwTonemap := hdr && hwKind && hwInfo.Tonemap && !burnIn && d.SourceHDR != "hlg"
+	// PQ goes through tonemapx when ffmpeg has it (brighter and faster than
+	// tonemap_vaapi, see tonemapX); otherwise tonemap_vaapi/vpp_qsv, which
+	// are aimed at PQ too. HLG and burn-in without tonemapx go through the
+	// zscale chain.
+	pqX := hdr && hwInfo.TonemapX && d.SourceHDR != "hlg"
+	hwTonemap := hdr && hwKind && hwInfo.Tonemap && !burnIn && d.SourceHDR != "hlg" && !pqX
 	if d.VideoKbps > 0 {
 		// Limited (C5): scale into the step's box for every encoder kind,
 		// in software (before hwupload). Only when the source is larger than
@@ -196,7 +207,12 @@ func videoFilter(d Decision, hwInfo hw.Hardware, burnIn bool) (pre, post string)
 	} else if !hwKind && hwInfo.Kind != "nvenc" && d.SourceWidth > 1920 {
 		p = append(p, "scale=1920:-2")
 	}
-	if hdr && !hwTonemap {
+	switch {
+	case pqX && hwKind && !burnIn:
+		p = append(p, tonemapX+"nv12") // the format hwupload takes
+	case pqX:
+		p = append(p, tonemapX+"yuv420p")
+	case hdr && !hwTonemap:
 		p = append(p, TonemapCPUChain)
 	}
 	switch hwInfo.Kind {

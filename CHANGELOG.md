@@ -19,6 +19,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Bug Fixes
 
+- **Fixed HDR videos that were very dark when converted.** When a device cannot play HDR and Yomi converts the video, an Intel GPU (VA-API, Quick Sync) made the picture about half as bright as it should be; Yomi now converts the colours with a faster filter on the CPU, so the picture looks normal and 4K conversion keeps up better.
 - **Fixed subtitles that were marked synced but ran half a second early or late.** Some videos have a built-in subtitle that is itself a little off, and subtitles synced against it took over that error; with *Check against the audio* on, Yomi now first checks the built-in subtitle against the audio and corrects it. **After updating, use Sync subtitles on a movie or episode whose subtitles feel off (Admin → Movies or Series → a title).**
 - **Fixed recaps found in the middle of an episode.** The audio analysis took music that also plays in an earlier episode for a recap, even minutes into an episode; a recap now has to start in the first 15 seconds and then runs from the start. After updating, Yomi analyses the seasons with such a recap again.
 - **Fixed heads cut off in the web app's banners.** On Home and on a title's page the background picture now lines up with its top edge, so on a wide screen the faces in it stay in view.

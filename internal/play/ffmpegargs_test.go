@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	tonemapXWant   = "tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format="
 	tonemapCPU = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
 	keyframes  = "expr:gte(t,n_forced*4)"
 )
@@ -23,6 +24,7 @@ func args(parts ...[]string) []string { return slices.Concat(parts...) }
 func TestBuildArgs(t *testing.T) {
 	cpu := hw.Hardware{Kind: "cpu"}
 	vaapi := hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Tonemap: true}
+	vaapiX := hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Tonemap: true, TonemapX: true}
 	pre := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y"}
 	out := hlsOut("/t/s")
 
@@ -75,6 +77,28 @@ func TestBuildArgs(t *testing.T) {
 			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1",
 				"-vf", "format=p010,hwupload,tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709",
 				"-c:v", "h264_vaapi", "-b:v", "8M", "-force_key_frames", keyframes, "-c:a", "copy"}, out)},
+		{"vaapi hdr10 with tonemapx: tone mapped on the cpu before hwupload (tonemap_vaapi is too dark)",
+			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "hevc", SourceHDR: "hdr10", SourceWidth: 3840},
+			0, vaapiX,
+			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1",
+				"-vf", tonemapXWant + "nv12,format=nv12,hwupload",
+				"-c:v", "hevc_vaapi", "-b:v", "20M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
+		{"vaapi hlg with tonemapx stays on the zscale chain",
+			Decision{Method: "video", VideoCodec: "h264", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "hevc", SourceHDR: "hlg", SourceWidth: 1920},
+			0, vaapiX,
+			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1",
+				"-vf", tonemapCPU + ",format=nv12,hwupload",
+				"-c:v", "h264_vaapi", "-b:v", "8M", "-force_key_frames", keyframes, "-c:a", "copy"}, out)},
+		{"hdr + burn-in on vaapi with tonemapx: tonemapx before overlay",
+			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, Subtitle: "burnIn", SubtitleIndex: 3, SourceVideoCodec: "hevc", SourceHDR: "hdr10", SourceWidth: 3840},
+			0, vaapiX,
+			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-filter_complex", "[0:V:0]" + tonemapXWant + "yuv420p[b];[b][0:3]overlay,format=nv12,hwupload[v]", "-map", "[v]", "-map", "0:1",
+				"-c:v", "hevc_vaapi", "-b:v", "20M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
+		{"hdr to sdr on cpu with tonemapx",
+			Decision{Method: "video", VideoCodec: "h264", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "hevc", SourceHDR: "hdr10", SourceWidth: 3840},
+			0, hw.Hardware{Kind: "cpu", H264: true, TonemapX: true},
+			args(pre, []string{"-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "scale=1920:-2," + tonemapXWant + "yuv420p",
+				"-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-force_key_frames", keyframes, "-c:a", "copy"}, out)},
 		{"qsv h264",
 			Decision{Method: "video", VideoCodec: "h264", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "av1", SourceWidth: 1920},
 			0, hw.Hardware{Kind: "qsv", Device: "/dev/dri/renderD128", H264: true},

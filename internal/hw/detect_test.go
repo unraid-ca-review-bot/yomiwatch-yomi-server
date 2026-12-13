@@ -114,3 +114,18 @@ func TestQSVTonemapNeedsVppQSV(t *testing.T) {
 		t.Fatalf("only tonemap_vaapi: %+v", h)
 	}
 }
+
+// tonemapx (jellyfin-ffmpeg) is found for every kind: a bright, fast CPU
+// tone mapping that is used instead of tonemap_vaapi and the zscale chain.
+func TestTonemapX(t *testing.T) {
+	trials := map[string]string{"h264_vaapi": "speed=2x", "libx264": "speed=1x"}
+	if h := detect(fake{encoders: allEnc, filters: " tonemap_vaapi\n tonemapx\n", trials: trials}, true); h.Kind != "vaapi" || !h.TonemapX {
+		t.Errorf("vaapi: %+v", h)
+	}
+	if h := detect(fake{encoders: " V libx264\n", filters: " zscale\n tonemap\n tonemapx\n", trials: trials}, false); h.Kind != "cpu" || !h.TonemapX {
+		t.Errorf("cpu: %+v", h)
+	}
+	if h := detect(fake{encoders: allEnc, filters: " tonemap_vaapi\n tonemap\n", trials: trials}, true); h.TonemapX {
+		t.Errorf("without tonemapx: %+v", h)
+	}
+}

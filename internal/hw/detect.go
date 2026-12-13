@@ -22,12 +22,16 @@ const (
 
 // Hardware describes the chosen encoder and its capabilities.
 type Hardware struct {
-	Kind    string  `json:"kind"` // "vaapi", "qsv", "nvenc" or "cpu"
-	Device  string  `json:"device"`
-	H264    bool    `json:"h264"`
-	HEVC    bool    `json:"hevc"`
-	Tonemap bool    `json:"tonemap"`
-	Speed4K float64 `json:"speed4K"` // x realtime, 0 = unknown
+	Kind    string `json:"kind"` // "vaapi", "qsv", "nvenc" or "cpu"
+	Device  string `json:"device"`
+	H264    bool   `json:"h264"`
+	HEVC    bool   `json:"hevc"`
+	Tonemap bool   `json:"tonemap"`
+	// TonemapX: ffmpeg has tonemapx (jellyfin-ffmpeg), a fast CPU tone
+	// mapping that is used for HDR10 instead of the hardware one, which
+	// makes the picture too dark (see play.videoFilter).
+	TonemapX bool    `json:"tonemapX"`
+	Speed4K  float64 `json:"speed4K"` // x realtime, 0 = unknown
 }
 
 // Runner runs a command and returns combined stdout/stderr.
@@ -105,6 +109,7 @@ func Detect(ctx context.Context, ffmpeg string, run Runner, opts ...Options) Har
 	encOut, _ := probe("-hide_banner", "-encoders")
 	filOut, _ := probe("-hide_banner", "-filters")
 	encoders, filters := string(encOut), string(filOut)
+	tonemapX := strings.Contains(filters, "tonemapx")
 
 	for _, c := range candidates {
 		if !strings.Contains(encoders, c.h264) || (c.device && !exists(renderDevice)) {
@@ -114,7 +119,7 @@ func Detect(ctx context.Context, ffmpeg string, run Runner, opts ...Options) Har
 		if err != nil {
 			continue
 		}
-		h := Hardware{Kind: c.kind, H264: true, Speed4K: parseSpeed(string(out)), Tonemap: c.tonemap(filters)}
+		h := Hardware{Kind: c.kind, H264: true, Speed4K: parseSpeed(string(out)), Tonemap: c.tonemap(filters), TonemapX: tonemapX}
 		if c.device {
 			h.Device = renderDevice
 		}
@@ -126,10 +131,11 @@ func Detect(ctx context.Context, ffmpeg string, run Runner, opts ...Options) Har
 	}
 
 	h := Hardware{
-		Kind:    "cpu",
-		H264:    strings.Contains(encoders, "libx264"),
-		HEVC:    strings.Contains(encoders, "libx265"),
-		Tonemap: strings.Contains(filters, "zscale") && strings.Contains(filters, "tonemap"),
+		Kind:     "cpu",
+		H264:     strings.Contains(encoders, "libx264"),
+		HEVC:     strings.Contains(encoders, "libx265"),
+		Tonemap:  strings.Contains(filters, "zscale") && strings.Contains(filters, "tonemap"),
+		TonemapX: tonemapX,
 	}
 	if h.H264 {
 		if out, err := trial(nil, "libx264", "-preset", "veryfast"); err == nil {
