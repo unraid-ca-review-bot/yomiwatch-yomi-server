@@ -322,3 +322,76 @@ func TestRangesCountFromTheVideoStart(t *testing.T) {
 		t.Fatalf("Ranges = %v, %v, %v", got, ok, err)
 	}
 }
+
+func TestTimeLimitPerFile(t *testing.T) {
+	e := newEnv(t)
+	_, a := e.movie("A", ",nl,", 20)
+	_, b := e.movie("B", ",nl,", 10)
+	var gotDur float64
+	e.w.fileLimit = func(durationS float64) time.Duration {
+		gotDur = durationS
+		return 20 * time.Millisecond
+	}
+	e.fa.block = func(ctx context.Context) error {
+		e.fa.mu.Lock()
+		first := len(e.fa.calls) == 1
+		e.fa.mu.Unlock()
+		if !first {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+			return nil
+		}
+	}
+	e.wake()
+	if gotDur != 600 {
+		t.Fatalf("limit for a duration of %v s", gotDur)
+	}
+	if r := e.result(a); r != "error" {
+		t.Fatalf("stalled file: result %q", r)
+	}
+	if r := e.result(b); r != "ok" {
+		t.Fatalf("next file: result %q", r)
+	}
+}
+
+func TestFileLimit(t *testing.T) {
+	for _, c := range []struct {
+		dur  float64
+		want time.Duration
+	}{{0, 30 * time.Minute}, {600, 30 * time.Minute}, {7200, 4 * time.Hour}} {
+		if got := fileLimit(c.dur); got != c.want {
+			t.Errorf("%v s: %v, want %v", c.dur, got, c.want)
+		}
+	}
+}
+
+func TestWatchingStopsAnalysis(t *testing.T) {
+	e := newEnv(t)
+	item, f := e.movie("A", ",nl,", 10)
+	e.w.watchEvery = 10 * time.Millisecond
+	cancelled := false
+	e.fa.block = func(ctx context.Context) error {
+		r := e.exec(`INSERT INTO profiles(name) VALUES('P')`)
+		profile, _ := r.LastInsertId()
+		e.exec(`INSERT INTO progress(profile_id, item_id, position_s, updated_at) VALUES(?, ?, 100, ?)`,
+			profile, item, e.now.Unix())
+		select {
+		case <-ctx.Done():
+			cancelled = true
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+			return nil
+		}
+	}
+	e.wake()
+	if !cancelled {
+		t.Fatal("the analysis was not cancelled")
+	}
+	if r := e.result(f); r != "" {
+		t.Fatalf("stored %q", r)
+	}
+}

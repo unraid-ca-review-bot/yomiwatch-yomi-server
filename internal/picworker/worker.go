@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"strconv"
@@ -35,7 +36,18 @@ const (
 	// watchEvery: how often a running analysis checks whether someone
 	// started watching or the setting was switched off.
 	watchEvery = 10 * time.Second
+	// minFileLimit: the least time one file may take (see fileLimit).
+	minFileLimit = 30 * time.Minute
 )
+
+// fileLimit is how long the analysis of a file of durationS may take
+// before it counts as failed (an ffmpeg stalled on a hung mount would
+// block the worker for ever): twice the duration, as a slow disk or CPU
+// at the lowest priority can decode at about real time; at least
+// minFileLimit, for short files and an unknown duration.
+func fileLimit(durationS float64) time.Duration {
+	return max(minFileLimit, time.Duration(2*durationS*float64(time.Second)))
+}
 
 // Results (picture_text.result).
 const (
@@ -64,6 +76,7 @@ type Worker struct {
 	log        *slog.Logger
 	now        func() time.Time
 	watchEvery time.Duration
+	fileLimit  func(durationS float64) time.Duration
 }
 
 // New creates a worker; Run starts it.
@@ -83,7 +96,8 @@ func New(cfg Config) *Worker {
 			return picturetext.Analyse(ctx, ffmpeg, path, durationS, picturetext.DefaultParams)
 		}
 	}
-	return &Worker{cfg: cfg, db: cfg.DB, rd: cfg.ReadDB, log: cfg.Logger, now: cfg.Now, watchEvery: watchEvery}
+	return &Worker{cfg: cfg, db: cfg.DB, rd: cfg.ReadDB, log: cfg.Logger, now: cfg.Now, watchEvery: watchEvery,
+		fileLimit: fileLimit}
 }
 
 // Run looks for due files every tick until ctx ends.
@@ -172,7 +186,8 @@ func (w *Worker) analyse(ctx context.Context, t target) (ranges []picturetext.Ra
 	if info, err := probe.Parse([]byte(t.probeJSON)); err == nil {
 		dur = info.DurationS
 	}
-	actx, cancel := context.WithCancel(ctx)
+	limit := w.fileLimit(dur)
+	actx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var stopped atomic.Bool
 	done := make(chan struct{})
@@ -202,6 +217,9 @@ func (w *Worker) analyse(ctx context.Context, t target) (ranges []picturetext.Ra
 		return nil, false
 	}
 	result := resultOK
+	if errors.Is(actx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("took longer than %s", limit)
+	}
 	if err != nil {
 		w.log.Warn("finding text in the picture failed", "file", t.fileID, "err", err)
 		result, ranges = resultError, nil
