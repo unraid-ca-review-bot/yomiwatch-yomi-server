@@ -164,7 +164,8 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     setPos(p);
     setDur(playback.duration() || detail()?.durationS || 0);
     setBuffered(bufferedEnd(p));
-    const to = autoSkip.check(detail()?.segments, p, dur());
+    // Only while playing: the session ignores a seek while it loads, and the recap would count as skipped.
+    const to = kind() === "playing" ? autoSkip.check(detail()?.segments, p, dur()) : undefined;
     if (to !== undefined) {
       seekTo(to);
       showNotice(t("player.skipped.recap"));

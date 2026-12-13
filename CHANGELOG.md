@@ -5,6 +5,10 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- **Fixed episodes in the browser starting from the beginning after "Recap skipped".** When an episode started with a recap, the web player showed "Recap skipped" while it was still loading and then played the recap anyway; it now skips it once the episode plays.
+
 ## [0.10.0] - 2026-12-12
 
 ### New Features

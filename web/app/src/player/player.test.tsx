@@ -274,6 +274,18 @@ describe("player", () => {
       expect(screen.queryByRole("button", { name: "Skip recap" })).toBeNull();
     });
 
+    it("skips a certain recap only once playback runs, not while loading", async () => {
+      const { playbacks } = await play({ segments: [{ kind: "recap", startS: 0, endS: 60, auto: true }] });
+      playbacks[0].setState({ kind: "loading" });
+      playbacks[0].setPosition(0);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(playbacks[0].seekTo).not.toHaveBeenCalled();
+      expect(screen.queryByText("Recap skipped")).toBeNull();
+      playbacks[0].setState({ kind: "playing" });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(playbacks[0].seekTo).toHaveBeenCalledWith(60);
+    });
+
     it("offers a button for an uncertain recap", async () => {
       const { playbacks } = await play({ segments: [{ kind: "recap", startS: 0, endS: 60, auto: false }] });
       playbacks[0].setPosition(5);
