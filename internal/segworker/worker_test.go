@@ -751,3 +751,99 @@ func TestWorkerKeepsQueueOnError(t *testing.T) {
 		t.Fatalf("queued after a failed round = %d", st.Queued)
 	}
 }
+
+func TestMoviesOff(t *testing.T) {
+	e := newEnv(t)
+	e.onlyChapters()
+	e.set(segsettings.KeyMovies, "off")
+	_, movie := e.movie("Film", 603, probeChapters, 1)
+	_, season := e.series("Show", 7, 1)
+	_, ep := e.episode(season, 1, 1, probeChapters, 1)
+	e.wake()
+	if r, _ := e.lookup(movie, segments.SourceChapters); r != "" {
+		t.Fatalf("movie lookup = %q", r)
+	}
+	if len(e.segs(movie, segments.SourceChapters)) != 0 {
+		t.Fatal("movie got segments")
+	}
+	if r, _ := e.lookup(ep, segments.SourceChapters); r != "found" {
+		t.Fatalf("episode lookup = %q", r)
+	}
+	var n int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM segment_lookups WHERE file_id = ?`, movie).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("movie lookups = %d, %v", n, err)
+	}
+}
+
+func TestQueuedMovieSkippedWhenMoviesOff(t *testing.T) {
+	e := newEnv(t)
+	e.onlyTheIntroDB()
+	e.set(segsettings.KeyMovies, "off")
+	item, f := e.movie("Film", 603, probeNoChapters, 1)
+	e.w.Queue(item)
+	e.wake()
+	if len(e.requests()) != 0 {
+		t.Fatalf("requests = %v", e.requests())
+	}
+	if r, _ := e.lookup(f, segments.SourceTheIntroDB); r != "" {
+		t.Fatalf("lookup = %q", r)
+	}
+}
+
+func TestSeriesOffSkipsAudio(t *testing.T) {
+	a := newAudioEnv(t)
+	a.set(segsettings.KeySeries, "off")
+	a.wake()
+	if c := a.prints.called(); len(c) != 0 {
+		t.Fatalf("audio analysed: %v", c)
+	}
+	for _, f := range a.s1 {
+		if r, _ := a.lookup(f, segments.SourceAudio); r != "" {
+			t.Fatalf("audio lookup = %q", r)
+		}
+	}
+	st, err := a.w.Status(a.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.AudioChecked != 0 || st.AudioTotal != 0 {
+		t.Fatalf("audio counts = %d/%d", st.AudioChecked, st.AudioTotal)
+	}
+}
+
+func TestBothKindsOff(t *testing.T) {
+	e := newEnv(t)
+	e.onlyChapters()
+	e.set(segsettings.KeyMovies, "off")
+	e.set(segsettings.KeySeries, "off")
+	_, f := e.movie("Film", 603, probeChapters, 1)
+	e.wake()
+	if r, _ := e.lookup(f, segments.SourceChapters); r != "" {
+		t.Fatalf("lookup = %q", r)
+	}
+	st, err := e.w.Status(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Enabled || st.Files != 0 || st.WithSegments != 0 {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestStatusCountsEnabledKinds(t *testing.T) {
+	e := newEnv(t)
+	e.onlyChapters()
+	e.movie("Film", 603, probeChapters, 1)
+	_, season := e.series("Show", 7, 1)
+	e.episode(season, 1, 1, probeChapters, 1)
+	e.episode(season, 1, 2, probeNoChapters, 1)
+	e.wake() // the movie keeps its segments when switched off
+	e.set(segsettings.KeyMovies, "off")
+	st, err := e.w.Status(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Enabled || st.Files != 2 || st.WithSegments != 1 {
+		t.Fatalf("status = %+v", st)
+	}
+}

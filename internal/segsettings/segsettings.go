@@ -14,10 +14,31 @@ import (
 // lookups (Unix seconds), so a restart does not ask again before then.
 const KeyStoppedUntil = "segment_stopped_until"
 
+// KeyMovies and KeySeries switch the search for segments of movies and of
+// episodes: "off" is off, anything else (or absent) on. Segments already
+// found keep being served.
+const (
+	KeyMovies = "segment_movies"
+	KeySeries = "segment_series"
+)
+
+// Kinds are the item kinds whose segments are looked up: a subset of
+// "movie" and "episode", in that order.
+func Kinds(get providers.Getter) []string {
+	var out []string
+	if v, _ := get(KeyMovies); v != "off" {
+		out = append(out, "movie")
+	}
+	if v, _ := get(KeySeries); v != "off" {
+		out = append(out, "episode")
+	}
+	return out
+}
+
 // Status is the state of the segment worker.
 type Status struct {
-	Enabled      bool `json:"enabled"`      // a source is on
-	Files        int  `json:"files"`        // movies and episodes with a playable file
+	Enabled      bool `json:"enabled"`      // a source and a kind are on
+	Files        int  `json:"files"`        // movies and episodes (of the enabled kinds) with a playable file
 	WithSegments int  `json:"withSegments"` // of those, the ones whose file has a segment of an enabled source
 	Queued       int  `json:"queued"`       // items asked for by a TV, waiting
 	Running      bool `json:"running"`
@@ -28,7 +49,7 @@ type Status struct {
 	// can work.
 	AudioAvailable bool `json:"audioAvailable"`
 	AudioChecked   int  `json:"audioChecked"` // of AudioTotal, the ones whose file has an audio lookup
-	AudioTotal     int  `json:"audioTotal"`   // episodes (season > 0) with a playable file
+	AudioTotal     int  `json:"audioTotal"`   // episodes (season > 0) with a playable file; 0 with series off
 }
 
 // Service is the segment worker as the admin and TV API see it.

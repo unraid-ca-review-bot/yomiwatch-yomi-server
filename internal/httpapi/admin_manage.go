@@ -21,6 +21,8 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/connect"
 	"github.com/yomiwatch/yomi-server/internal/events"
 	"github.com/yomiwatch/yomi-server/internal/hw"
+	"github.com/yomiwatch/yomi-server/internal/providers"
+	"github.com/yomiwatch/yomi-server/internal/segsettings"
 	"github.com/yomiwatch/yomi-server/internal/subs"
 	"github.com/yomiwatch/yomi-server/internal/subsettings"
 	"github.com/yomiwatch/yomi-server/internal/tmdb"
@@ -827,6 +829,10 @@ type settingsJSON struct {
 	// SubtitlePictureText: cues over text at the bottom of the picture
 	// move to the top (default on).
 	SubtitlePictureText bool `json:"subtitlePictureText"`
+	// SegmentMovies, SegmentSeries: segments are looked up for movies and
+	// for episodes (default on).
+	SegmentMovies bool `json:"segmentMovies"`
+	SegmentSeries bool `json:"segmentSeries"`
 	// AdminConfirmPassword: changes in the admin screen to accounts,
 	// access, TVs and settings need the password, at most every 10
 	// minutes (default off).
@@ -919,6 +925,9 @@ func (a *API) currentSettings(r *http.Request) settingsJSON {
 	s.SubtitleTimes = a.SubtitleTimes(ctx)
 	s.SubtitleAudioSync = subsettings.AudioSync(a.subGetter(ctx))
 	s.SubtitlePictureText = subsettings.PictureText(a.subGetter(ctx))
+	kinds := segsettings.Kinds(providers.Getter(a.subGetter(ctx)))
+	s.SegmentMovies = slices.Contains(kinds, "movie")
+	s.SegmentSeries = slices.Contains(kinds, "episode")
 	s.AdminConfirmPassword = a.adminConfirmPassword(ctx)
 	return s
 }
@@ -970,6 +979,9 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		SubtitleTimes       *[]string `json:"subtitleTimes"`
 		SubtitleAudioSync   *bool     `json:"subtitleAudioSync"`
 		SubtitlePictureText *bool     `json:"subtitlePictureText"`
+
+		SegmentMovies *bool `json:"segmentMovies"`
+		SegmentSeries *bool `json:"segmentSeries"`
 
 		AdminConfirmPassword *bool `json:"adminConfirmPassword"`
 	}
@@ -1059,6 +1071,20 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			clearKeys = append(clearKeys, subsettings.KeyPictureText)
 		} else {
 			set[subsettings.KeyPictureText] = "off"
+		}
+	}
+	if b.SegmentMovies != nil {
+		if *b.SegmentMovies {
+			clearKeys = append(clearKeys, segsettings.KeyMovies)
+		} else {
+			set[segsettings.KeyMovies] = "off"
+		}
+	}
+	if b.SegmentSeries != nil {
+		if *b.SegmentSeries {
+			clearKeys = append(clearKeys, segsettings.KeySeries)
+		} else {
+			set[segsettings.KeySeries] = "off"
 		}
 	}
 	if b.AdminConfirmPassword != nil {

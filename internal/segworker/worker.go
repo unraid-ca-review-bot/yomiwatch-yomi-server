@@ -7,8 +7,10 @@ package segworker
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -170,6 +172,18 @@ func (w *Worker) enabled(ctx context.Context) []string {
 	return out
 }
 
+// kinds are the item kinds to look up segments for ("movie", "episode"):
+// the admin can switch the search off per kind.
+func (w *Worker) kinds(ctx context.Context) []string {
+	return segsettings.Kinds(providers.Getter(w.getter(ctx)))
+}
+
+// kindsJSON is kinds as a JSON array, for json_each in a query.
+func kindsJSON(kinds []string) string {
+	b, _ := json.Marshal(kinds)
+	return string(b)
+}
+
 func (w *Worker) audioAvailable() bool { return w.cfg.AudioAvailable && w.cfg.Print != nil }
 
 func (w *Worker) apiKey(ctx context.Context) string {
@@ -257,7 +271,8 @@ func (w *Worker) round(ctx context.Context) (st stats, more bool) {
 	w.pending = map[int64]bool{}
 	w.mu.Unlock()
 	enabled := w.enabled(ctx)
-	if len(enabled) == 0 {
+	kinds := w.kinds(ctx)
+	if len(enabled) == 0 || len(kinds) == 0 {
 		return st, false
 	}
 	var sources []string // per file
@@ -287,7 +302,7 @@ func (w *Worker) round(ctx context.Context) (st stats, more bool) {
 				w.requeue(queued[i:])
 				return st, false
 			}
-			ts, err := w.targets(ctx, src, f.ID, 1)
+			ts, err := w.targets(ctx, src, kinds, f.ID, 1)
 			if err != nil {
 				w.requeue(queued[i:])
 				w.log.Warn("reading files for segments failed", "err", err)
@@ -302,7 +317,7 @@ func (w *Worker) round(ctx context.Context) (st stats, more bool) {
 		if src == segments.SourceTheIntroDB && !r.theIntroDBOn(ctx) {
 			continue
 		}
-		ts, err := w.targets(ctx, src, 0, w.batch)
+		ts, err := w.targets(ctx, src, kinds, 0, w.batch)
 		if err != nil {
 			w.log.Warn("reading files for segments failed", "err", err)
 			return st, false
@@ -321,7 +336,8 @@ func (w *Worker) round(ctx context.Context) (st stats, more bool) {
 			more = true
 		}
 	}
-	if audio && ctx.Err() == nil && r.audio(ctx, queued, enabled) {
+	// Audio works on seasons of episodes only.
+	if audio && slices.Contains(kinds, "episode") && ctx.Err() == nil && r.audio(ctx, queued, enabled) {
 		more = true
 	}
 	return st, more
@@ -560,11 +576,12 @@ const seriesJoin = `LEFT JOIN items s ON i.kind = 'episode' AND s.kind = 'series
 
 // targets are up to limit played files due for a lookup by source, in
 // order: items added in the last week, episodes of series a profile has
-// progress in, then newest added first. fileID > 0: only that file (of a
-// queued item). TheIntroDB gets only files with a TMDB match (and an
-// episode's number): an item not matched yet is left for after its match,
-// which forgets its lookups (segments.ForgetItem).
-func (w *Worker) targets(ctx context.Context, source string, fileID int64, limit int) ([]target, error) {
+// progress in, then newest added first. Only items of kinds (the kinds
+// switched on). fileID > 0: only that file (of a queued item). TheIntroDB
+// gets only files with a TMDB match (and an episode's number): an item not
+// matched yet is left for after its match, which forgets its lookups
+// (segments.ForgetItem).
+func (w *Worker) targets(ctx context.Context, source string, kinds []string, fileID int64, limit int) ([]target, error) {
 	now := w.now()
 	ago := func(d time.Duration) int64 { return now.Add(-d).Unix() }
 	file := `pf.id = ` + playedFile
@@ -579,7 +596,7 @@ func (w *Worker) targets(ctx context.Context, source string, fileID int64, limit
 		FROM items i JOIN files pf ON ` + file + `
 		` + seriesJoin + `
 		LEFT JOIN segment_lookups l ON l.file_id = pf.id AND l.source = @source
-		WHERE i.kind IN ('movie', 'episode') AND pf.problem = '' AND pf.probe_json != ''
+		WHERE i.kind IN (SELECT value FROM json_each(@kinds)) AND pf.problem = '' AND pf.probe_json != ''
 			AND (@source != @intro OR i.kind = 'movie' AND i.tmdb_id > 0
 				OR i.kind = 'episode' AND s.tmdb_id > 0 AND i.season IS NOT NULL AND i.episode IS NOT NULL)
 			AND (l.file_id IS NULL OR l.checked_at <= CASE l.result
@@ -587,7 +604,7 @@ func (w *Worker) targets(ctx context.Context, source string, fileID int64, limit
 		ORDER BY i.added_at >= @recent DESC, COALESCE(s.id IN (SELECT id FROM watched), 0) DESC, i.added_at DESC, i.id DESC
 		LIMIT @limit`
 	rows, err := w.rd.QueryContext(ctx, q, sql.Named("file", fileID), sql.Named("source", source),
-		sql.Named("intro", segments.SourceTheIntroDB),
+		sql.Named("kinds", kindsJSON(kinds)), sql.Named("intro", segments.SourceTheIntroDB),
 		sql.Named("found", ago(refreshFound)), sql.Named("notFound", ago(retryNotFound)),
 		sql.Named("gone", ago(retryGone)), sql.Named("error", ago(retryError)),
 		sql.Named("recent", ago(recent)), sql.Named("limit", limit))
@@ -610,9 +627,9 @@ func (w *Worker) targets(ctx context.Context, source string, fileID int64, limit
 
 var _ segsettings.Service = (*Worker)(nil)
 
-// Status reports the worker's state: how many movies and episodes have a
-// playable file, how many of those files have a segment of an enabled
-// source, and the queue and daily stop.
+// Status reports the worker's state: how many movies and episodes (of the
+// kinds switched on) have a playable file, how many of those files have a
+// segment of an enabled source, and the queue and daily stop.
 func (w *Worker) Status(ctx context.Context) (segsettings.Status, error) {
 	var st segsettings.Status
 	now := w.now()
@@ -624,7 +641,8 @@ func (w *Worker) Status(ctx context.Context) (segsettings.Status, error) {
 	}
 	w.mu.Unlock()
 	srcs := w.enabled(ctx)
-	st.Enabled = len(srcs) > 0
+	kinds := w.kinds(ctx)
+	st.Enabled = len(srcs) > 0 && len(kinds) > 0
 	with := `0`
 	args := []any{}
 	if len(srcs) > 0 {
@@ -635,11 +653,13 @@ func (w *Worker) Status(ctx context.Context) (segsettings.Status, error) {
 	}
 	err := w.rd.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+with+`), 0)
 		FROM items i JOIN files pf ON pf.id = `+playedFile+`
-		WHERE i.kind IN ('movie', 'episode') AND pf.problem = ''`, args...).Scan(&st.Files, &st.WithSegments)
+		WHERE i.kind IN (SELECT value FROM json_each(?)) AND pf.problem = ''`, append(args, kindsJSON(kinds))...).Scan(&st.Files, &st.WithSegments)
 	if err != nil {
 		return st, err
 	}
 	st.AudioAvailable = w.audioAvailable()
-	st.AudioChecked, st.AudioTotal, err = w.audioCounts(ctx)
+	if slices.Contains(kinds, "episode") {
+		st.AudioChecked, st.AudioTotal, err = w.audioCounts(ctx)
+	}
 	return st, err
 }

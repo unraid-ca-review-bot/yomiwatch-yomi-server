@@ -616,3 +616,33 @@ func TestScanQueuesNewSubtitles(t *testing.T) {
 		t.Fatalf("queued at enrichments %v, want [1]", f.newQueued)
 	}
 }
+
+func TestSegmentKindSettings(t *testing.T) {
+	e := newEnv(t)
+	get := func() settingsJSON {
+		return decodeBody[settingsJSON](t, e.adminDo("GET", "/settings", nil))
+	}
+	if s := get(); !s.SegmentMovies || !s.SegmentSeries {
+		t.Fatalf("absent must be on: %+v", s)
+	}
+	wantStatus(t, e.adminDo("PUT", "/settings", map[string]any{"segmentMovies": false}), 200)
+	if s := get(); s.SegmentMovies || !s.SegmentSeries {
+		t.Fatalf("after movies false: %v %v", s.SegmentMovies, s.SegmentSeries)
+	}
+	var v string
+	if err := e.db.QueryRow(`SELECT value FROM settings WHERE key = 'segment_movies'`).Scan(&v); err != nil || v != "off" {
+		t.Fatalf("stored = %q, %v", v, err)
+	}
+	wantStatus(t, e.adminDo("PUT", "/settings", map[string]any{"segmentSeries": false}), 200)
+	if s := get(); s.SegmentMovies || s.SegmentSeries {
+		t.Fatalf("after series false: %v %v", s.SegmentMovies, s.SegmentSeries)
+	}
+	wantStatus(t, e.adminDo("PUT", "/settings", map[string]any{"segmentMovies": true}), 200)
+	if s := get(); !s.SegmentMovies || s.SegmentSeries {
+		t.Fatalf("after movies true: %v %v", s.SegmentMovies, s.SegmentSeries)
+	}
+	var n int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM settings WHERE key = 'segment_movies'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("segment_movies rows = %d, %v", n, err)
+	}
+}
