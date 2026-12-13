@@ -191,6 +191,30 @@ func TestItemDetailQueuesSegments(t *testing.T) {
 	wantStatus(t, e.do(e.h, "GET", "/api/v1/items/"+itoa(m), nil, withBearer(sesTok)), http.StatusOK)
 }
 
+func TestItemDetailQueuesOnlyKindsThatAreOn(t *testing.T) {
+	f := &fakeSegments{}
+	e := segmentsEnv(t, f)
+	_, sesTok, _ := e.tvSession()
+	m, _ := e.movie("Film", probeH264, "")
+	_, _, ep := e.series("Show")
+	e.mustExec(`INSERT INTO settings(key, value) VALUES('segment_movies', 'off')`)
+	wantStatus(t, e.do(e.h, "GET", "/api/v1/items/"+itoa(m), nil, withBearer(sesTok)), http.StatusOK)
+	if got := f.queue(); len(got) != 0 {
+		t.Fatalf("movie queued with movies off: %v", got)
+	}
+	wantStatus(t, e.do(e.h, "GET", "/api/v1/items/"+itoa(ep), nil, withBearer(sesTok)), http.StatusOK)
+	if got := f.queue(); !reflect.DeepEqual(got, []int64{ep}) {
+		t.Fatalf("episode queued = %v", got)
+	}
+	e.mustExec(`INSERT INTO settings(key, value) VALUES('segment_series', 'off')`)
+	e.mustExec(`DELETE FROM settings WHERE key = 'segment_movies'`)
+	e.mustExec(`DELETE FROM segment_lookups`)
+	wantStatus(t, e.do(e.h, "GET", "/api/v1/items/"+itoa(ep), nil, withBearer(sesTok)), http.StatusOK)
+	if got := f.queue(); len(got) != 1 {
+		t.Fatalf("episode queued with series off: %v", got)
+	}
+}
+
 type itemSegmentsOut struct {
 	Used []struct {
 		Kind   string   `json:"kind"`

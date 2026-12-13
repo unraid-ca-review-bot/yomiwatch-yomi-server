@@ -31,6 +31,7 @@
   "segments.status": "Status",
   "segments.counts": "{n} van {total} afleveringen en films hebben segmenten",
   "segments.countsWaiting": "{n} van {total} afleveringen en films hebben segmenten, {queued} wachten nog",
+  "segments.notLooking": "Er wordt niet naar segmenten gezocht.",
   "segments.stopped": "TheIntroDB heeft de daglimiet bereikt; opzoeken gaat door om {when}. Een gratis API-sleutel verhoogt de limiet (Providers).",
   "segments.credit": "Tijden van segmenten komen van",
   "segments.audio": "Audio-analyse",

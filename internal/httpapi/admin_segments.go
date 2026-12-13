@@ -144,6 +144,9 @@ func (a *API) queueSegments(ctx context.Context, id int64, kind string) {
 	if svc == nil || (kind != "movie" && kind != "episode") {
 		return
 	}
+	if !slices.Contains(segsettings.Kinds(providers.Getter(a.subGetter(ctx))), kind) {
+		return // this kind is switched off
+	}
 	var one int
 	err := a.rd.QueryRowContext(ctx, `SELECT 1 FROM files pf WHERE pf.id = `+playedFile("?")+` AND pf.problem = ''
 		AND NOT EXISTS (SELECT 1 FROM segment_lookups l WHERE l.file_id = pf.id AND l.source = ?)`,

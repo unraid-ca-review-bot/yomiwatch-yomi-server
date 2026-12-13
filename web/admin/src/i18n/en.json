@@ -31,6 +31,7 @@
   "segments.status": "Status",
   "segments.counts": "{n} of {total} episodes and movies have segments",
   "segments.countsWaiting": "{n} of {total} episodes and movies have segments, {queued} still waiting",
+  "segments.notLooking": "Not looking for segments.",
   "segments.stopped": "TheIntroDB reached its daily limit; lookups go on at {when}. A free API key raises the limit (Providers).",
   "segments.credit": "Segment timestamps from",
   "segments.audio": "Audio analysis",

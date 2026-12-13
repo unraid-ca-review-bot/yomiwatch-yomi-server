@@ -28,6 +28,7 @@ export default function Segments() {
   const [series, setSeries] = createSignal(true);
   const moviesId = createUniqueId();
   const seriesId = createUniqueId();
+  const hintId = createUniqueId();
   const [sources, setSources] = createSignal<SegmentSource[]>();
   const [sourcesError, setSourcesError] = createSignal<ApiError>();
   const [order, setOrder] = createSignal<string[]>([]);
@@ -68,6 +69,7 @@ export default function Segments() {
       if (series() !== (s.segmentSeries !== false)) c.segmentSeries = series();
       return c;
     },
+    onSaved: () => void loadStatus(),
     focusAfterDiscard: focus.afterDiscard,
     extra: {
       dirty,
@@ -126,13 +128,14 @@ export default function Segments() {
   const countsText = () => {
     const st = status();
     if (!st) return undefined;
+    if (!st.enabled) return t("segments.notLooking");
     const n = number(st.withSegments);
     const total = number(st.files);
     return st.queued > 0 ? t("segments.countsWaiting", { n, total, queued: number(st.queued) }) : t("segments.counts", { n, total });
   };
   const audioCountsText = () => {
     const st = status();
-    if (!st || !st.audioAvailable || !(enabled().audio ?? audio()?.enabled)) return undefined;
+    if (!st || !st.audioAvailable || !series() || st.audioTotal === 0 || !(enabled().audio ?? audio()?.enabled)) return undefined;
     return t("segments.audioCounts", { n: number(st.audioChecked), total: number(st.audioTotal) });
   };
   const stoppedText = () => {
@@ -152,14 +155,14 @@ export default function Segments() {
           <section class="card" aria-labelledby="settings-seg-kinds">
             <h2 id="settings-seg-kinds">{t("segments.kinds")}</h2>
             <div class="settings-row">
-              <Switch id={moviesId} labelledBy={`${moviesId}-text`} describedBy={`${moviesId}-hint`} checked={movies()} onChange={setMovies} />
+              <Switch id={moviesId} labelledBy={`${moviesId}-text`} describedBy={hintId} checked={movies()} onChange={setMovies} />
               <span id={`${moviesId}-text`}>{t("segments.kindMovies")}</span>
             </div>
             <div class="settings-row">
-              <Switch id={seriesId} labelledBy={`${seriesId}-text`} describedBy={`${moviesId}-hint`} checked={series()} onChange={setSeries} />
+              <Switch id={seriesId} labelledBy={`${seriesId}-text`} describedBy={hintId} checked={series()} onChange={setSeries} />
               <span id={`${seriesId}-text`}>{t("segments.kindSeries")}</span>
             </div>
-            <p class="settings-note" id={`${moviesId}-hint`}>
+            <p class="settings-note" id={hintId}>
               {t("segments.kindsHint")}
             </p>
           </section>

@@ -150,4 +150,30 @@ describe("Segments", () => {
     await screen.findByText("TheIntroDB");
     expect(screen.queryByText(/have segments/)).toBeNull();
   });
+
+  it("fetches the status again after saving only a kind switch", async () => {
+    open("settings/segments");
+    await screen.findByText(/1,234 of 1,800/);
+    const before = srv.calls.filter((c) => c === "GET /segments/status").length;
+    status = { ...status, enabled: false };
+    fireEvent.click(screen.getByRole("switch", { name: "Find segments for movies" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Not looking for segments.");
+    expect(srv.calls.filter((c) => c === "GET /segments/status").length).toBeGreaterThan(before);
+    expect(screen.queryByText(/have segments/)).toBeNull();
+  });
+
+  it("shows no audio line when series is off or nothing is to check", async () => {
+    srv.settings = { ...srv.settings, segmentSeries: false };
+    open("settings/segments");
+    await screen.findByText(/1,234 of 1,800/);
+    expect(screen.queryByText(/Audio analysis:/)).toBeNull();
+  });
+
+  it("shows no audio line when the audio total is 0", async () => {
+    status = { ...status, audioTotal: 0, audioChecked: 0 };
+    open("settings/segments");
+    await screen.findByText(/1,234 of 1,800/);
+    expect(screen.queryByText(/Audio analysis:/)).toBeNull();
+  });
 });
