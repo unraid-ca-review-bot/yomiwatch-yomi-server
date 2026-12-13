@@ -813,6 +813,19 @@ describe("player", () => {
       track.dispatchEvent(new Event("cuechange"));
       await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(false));
     });
+
+    it("clears when the track is switched off", async () => {
+      const track = fakeTracks();
+      const { makePlayback } = mount("/watch/5?t=0", { 5: episode(5) });
+      await waitFor(() => expect(makePlayback).toHaveBeenCalled());
+      const player = makePlayback.mock.calls[0][0].parentElement!;
+      track.activeCues = [{ line: 0 }];
+      track.dispatchEvent(new Event("cuechange"));
+      await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(true));
+      track.mode = "disabled";
+      (HTMLMediaElement.prototype.textTracks as unknown as EventTarget).dispatchEvent(new Event("change"));
+      await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(false));
+    });
   });
 
   it("stops the playback when leaving", async () => {

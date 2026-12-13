@@ -139,7 +139,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
         let top = false;
         for (let i = 0; i < tracks.length && !top; i++) {
           const track = tracks[i];
-          if (track.mode === "disabled" || !track.activeCues) continue;
+          if (track.mode !== "showing" || !track.activeCues) continue;
           for (let j = 0; j < track.activeCues.length; j++) {
             if ((track.activeCues[j] as VTTCue).line !== "auto") top = true;
           }
@@ -155,12 +155,20 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
         refresh();
       };
       tracks.addEventListener("addtrack", watch);
-      tracks.addEventListener("removetrack", refresh);
+      const removed = (e: Event) => {
+        const track = (e as TrackEvent).track as TextTrack | null;
+        if (track) {
+          track.removeEventListener("cuechange", refresh);
+          watched.delete(track);
+        }
+        refresh();
+      };
+      tracks.addEventListener("removetrack", removed);
       tracks.addEventListener("change", refresh); // subtitles switched off
       watch();
       onCleanup(() => {
         tracks.removeEventListener("addtrack", watch);
-        tracks.removeEventListener("removetrack", refresh);
+        tracks.removeEventListener("removetrack", removed);
         tracks.removeEventListener("change", refresh);
         for (const track of watched) track.removeEventListener("cuechange", refresh);
         watched.clear();
