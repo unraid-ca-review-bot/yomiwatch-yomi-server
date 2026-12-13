@@ -322,11 +322,12 @@ func (w *Worker) watching(ctx context.Context) bool {
 }
 
 // Status counts the files that qualify for analysis (total) and those of
-// them with a current analysis (checked).
+// them that were looked at since they last changed (checked): a file that
+// could not be read counts too, so the progress can reach the total.
 func (w *Worker) Status(ctx context.Context) (checked, total int, err error) {
 	l, _ := json.Marshal(w.languages(ctx))
 	err = w.rd.QueryRowContext(ctx, `SELECT COALESCE(SUM(EXISTS (SELECT 1 FROM picture_text p WHERE p.file_id = pf.id
-			AND p.size = pf.size AND p.mtime = pf.mtime AND p.result = 'ok')), 0), COUNT(*) `+qualifies,
+			AND p.size = pf.size AND p.mtime = pf.mtime)), 0), COUNT(*) `+qualifies,
 		sql.Named("langs", string(l))).Scan(&checked, &total)
 	return checked, total, err
 }

@@ -286,9 +286,16 @@ func TestStatusCounts(t *testing.T) {
 		t.Fatalf("before: %d of %d, %v", checked, total, err)
 	}
 	e.wake()
+	// B could not be read: looked at, so it counts as checked too.
+	checked, total, err = e.w.Status(e.ctx)
+	if err != nil || checked != 2 || total != 2 {
+		t.Fatalf("after: %d of %d, %v", checked, total, err)
+	}
+	// A changed file is not checked until it is analysed again.
+	e.exec(`UPDATE files SET size = size + 1 WHERE path = '/media/A'`)
 	checked, total, err = e.w.Status(e.ctx)
 	if err != nil || checked != 1 || total != 2 {
-		t.Fatalf("after: %d of %d, %v", checked, total, err)
+		t.Fatalf("after a change: %d of %d, %v", checked, total, err)
 	}
 }
 

@@ -409,7 +409,7 @@ export interface SubtitleProvider {
   remaining: number | null;
 }
 
-/** GET /subtitles/status; without an active provider `enabled` is false and only `running` and `queued` are set. */
+/** GET /subtitles/status; without an active provider `enabled` is false and only `running`, `queued` and the picture text counts are set. */
 export interface SubtitleStatus {
   enabled: boolean;
   downloadedToday: number;

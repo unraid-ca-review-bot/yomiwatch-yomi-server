@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -562,9 +563,12 @@ func TestSubtitlePictureTextSetting(t *testing.T) {
 	}
 }
 
-type fakePictureText struct{ checked, total int }
+type fakePictureText struct {
+	checked, total int
+	err            error
+}
 
-func (f fakePictureText) Status(context.Context) (int, int, error) { return f.checked, f.total, nil }
+func (f fakePictureText) Status(context.Context) (int, int, error) { return f.checked, f.total, f.err }
 
 func TestSubtitleStatusPictureText(t *testing.T) {
 	type st struct {
@@ -587,6 +591,13 @@ func TestSubtitleStatusPictureText(t *testing.T) {
 	if got.Checked == nil || *got.Checked != 0 || got.Total == nil || *got.Total != 0 {
 		t.Fatalf("status without worker = %+v", got)
 	}
+
+	// An error of the worker is a 500.
+	e = newEnv(t, func(c *Config) {
+		c.SubtitleService = &fakeSubtitles{}
+		c.PictureText = fakePictureText{err: errors.New("database is closed")}
+	})
+	wantStatus(t, e.adminDo("GET", "/subtitles/status", nil), http.StatusInternalServerError)
 }
 
 // A scan from the admin screen queues the new titles for subtitles after
