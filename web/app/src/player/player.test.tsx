@@ -42,7 +42,7 @@ function fakePlayback(durationS: number, dec: Decision | null = null, startSkip:
     position: () => pos,
     duration: () => durationS,
     startSkip: () => skipped,
-    start: vi.fn(async (id: number, at: number) => {
+    start: vi.fn(async (id: number, at: number, _opts?: { skipRecap?: boolean }) => {
       fake.itemId = id;
       skipped = startSkip;
       pos = startSkip ? (startSkip.endS ?? durationS) : at;
@@ -313,6 +313,17 @@ describe("player", () => {
       playbacks[0].setPosition(5);
       await vi.advanceTimersByTimeAsync(600);
       expect(playbacks[0].seekTo).not.toHaveBeenCalled();
+    });
+
+    it("a retry after going back into a recap keeps the position and does not skip it again", async () => {
+      const user = userEvent.setup();
+      const recap: Segment = { kind: "recap", startS: 0, endS: 60, auto: true };
+      const { playbacks } = await play({ segments: [recap] }, 0, recap);
+      expect(playbacks[0].start).toHaveBeenCalledWith(5, 0); // the first start: default skipping
+      playbacks[0].setPosition(5);
+      playbacks[0].setState({ kind: "failed", code: "cannot_play" });
+      await user.click(await screen.findByRole("button", { name: "Try again" }));
+      expect(playbacks[0].start).toHaveBeenLastCalledWith(5, 5, { skipRecap: false });
     });
 
     it("offers a button for an uncertain recap", async () => {
@@ -760,7 +771,7 @@ describe("player", () => {
     expect(await screen.findByText(errorText("cannot_play"))).toBeTruthy();
     expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(playbacks[0].start).toHaveBeenLastCalledWith(5, 42);
+    expect(playbacks[0].start).toHaveBeenLastCalledWith(5, 42, { skipRecap: false });
   });
 
   it("hands an unauthorized playback to the session", async () => {

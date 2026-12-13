@@ -431,7 +431,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     }),
   );
   function retry(): void {
-    void playback.start(itemId, playback.position());
+    void playback.start(itemId, playback.position(), { skipRecap: false });
   }
 
   // ---- keyboard ----
