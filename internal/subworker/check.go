@@ -51,7 +51,12 @@ func referenceTrack(info probe.Info) (probe.Subtitle, bool) {
 }
 
 // reference returns the reference cues of a file (nil when it has no
-// usable embedded text subtitle), extracted once per run.
+// usable embedded text subtitle), extracted once per run. With audio sync
+// on, the reference is first aligned against the speech in the audio: an
+// embedded track can itself be off (one release had its English track
+// half a second early), and every subtitle aligned against it would
+// inherit that. A clear correction is applied to the reference; when the
+// audio fits it, cannot judge it or cannot be read, it is used as it is.
 func (r *runState) reference(ctx context.Context, f catalog.File) ([]cue, error) {
 	if c, ok := r.refs[f.ID]; ok {
 		return c.cues, c.err
@@ -70,10 +75,31 @@ func (r *runState) reference(ctx context.Context, f catalog.File) ([]cue, error)
 			err = fmt.Errorf("reference subtitle (track %d): %w", tr.Index, err)
 		}
 	}
+	if err == nil && cues != nil && r.audio {
+		cues = r.referenceToAudio(ctx, f, cues)
+	}
 	if ctx.Err() == nil { // do not remember an interruption
 		r.refs[f.ID] = refResult{cues, err}
 	}
 	return cues, err
+}
+
+// referenceToAudio is ref corrected against the speech in f's audio, or
+// ref itself when the audio does not clearly call for a correction.
+func (r *runState) referenceToAudio(ctx context.Context, f catalog.File, ref []cue) []cue {
+	sp, err := r.speech(ctx, f)
+	if err != nil || sp == nil {
+		if err != nil && ctx.Err() == nil {
+			r.w.log.Debug("subtitle reference not checked against the audio", "file", f.ID, "err", err)
+		}
+		return ref
+	}
+	o := r.w.sync.syncAudio(sp, ref)
+	if o.kind != corrected {
+		return ref
+	}
+	r.w.log.Info("subtitle reference corrected against the audio", "file", f.ID, "correction", o.correction)
+	return o.cues
 }
 
 // speech returns the speech of a file's audio (nil without audio),

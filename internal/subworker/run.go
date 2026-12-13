@@ -273,9 +273,10 @@ func (w *Worker) run(ctx context.Context, scope []int64) (Stats, error) {
 
 // check is a run that only checks the subtitles of the played files of
 // items again (SyncNow): every sidecar in a known language, also one that
-// was checked before (its corrected copy is replaced), and the downloads
-// that are still unchecked. No provider is needed and nothing is
-// downloaded.
+// was checked before (its corrected copy is replaced), and every download
+// Yomi wrote, also one checked before (aligned again in place; one that no
+// longer fits is ruled out as in a full run). No provider is needed and
+// nothing is downloaded.
 func (w *Worker) check(ctx context.Context, items []int64) (Stats, error) {
 	get := subsettings.DBGetter(ctx, w.rd)
 	r := &runState{w: w, out: map[string]string{}, refs: map[int64]refResult{}, hashes: map[int64]string{},
@@ -300,6 +301,10 @@ func (w *Worker) check(ctx context.Context, items []int64) (Stats, error) {
 		if _, err := w.db.ExecContext(ctx, `UPDATE subtitles SET status = 'unchecked', checked_mtime = 0, check_note = '',
 			correction = '', score = NULL
 			WHERE file_id = ? AND kind = 'sidecar' AND forced = 0 AND language != '' AND status != 'rejected'`, t.file.ID); err != nil {
+			return r.stats, err
+		}
+		if _, err := w.db.ExecContext(ctx, `UPDATE subtitles SET status = 'unchecked', checked_mtime = 0, check_note = ''
+			WHERE file_id = ? AND kind = 'download' AND written_by_yomi = 1 AND forced = 0 AND language != '' AND status != 'rejected'`, t.file.ID); err != nil {
 			return r.stats, err
 		}
 		if t.subs, err = w.store.ForFile(ctx, t.file.ID); err != nil {

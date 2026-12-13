@@ -100,7 +100,7 @@ describe("Subtitles: languages and times", () => {
     await loaded();
     const sw = screen.getByRole("switch", { name: "Check against the audio" });
     expect(sw.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("For videos without a built-in subtitle. Reads the audio once per video; turn off on slow hardware.")).toBeTruthy();
+    expect(screen.getByText("For videos without a built-in subtitle, and to check a built-in one. Reads the audio once per video; turn off on slow hardware.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     fireEvent.click(sw);
     fireEvent.click(button("Save"));

@@ -14,10 +14,12 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Changes & Improvements
 
+- **Sync subtitles also checks downloaded subtitles again.** Until now it only checked the subtitle files next to the video and downloads not checked yet; a downloaded subtitle that was synced before is now aligned again too (Admin → Movies or Series → a title → Sync subtitles).
 - **The movie list only shows the subtitle languages you search for.** Like the series list, Admin → Movies now shows just the languages set under Admin → Settings → Subtitles and whether each movie has them, without the other languages in the file; with subtitles off the column is gone. A movie's page still lists every subtitle.
 
 ### Bug Fixes
 
+- **Fixed subtitles that were marked synced but ran half a second early or late.** Some videos have a built-in subtitle that is itself a little off, and subtitles synced against it took over that error; with *Check against the audio* on, Yomi now first checks the built-in subtitle against the audio and corrects it. **After updating, use Sync subtitles on a movie or episode whose subtitles feel off (Admin → Movies or Series → a title).**
 - **Fixed recaps found in the middle of an episode.** The audio analysis took music that also plays in an earlier episode for a recap, even minutes into an episode; a recap now has to start in the first 15 seconds and then runs from the start. After updating, Yomi analyses the seasons with such a recap again.
 - **Fixed heads cut off in the web app's banners.** On Home and on a title's page the background picture now lines up with its top edge, so on a wide screen the faces in it stay in view.
 - **Fixed episodes in the browser playing the recap after "Recap skipped".** When an episode started with a recap, the web player showed "Recap skipped" while it was still loading and then played the recap anyway; the episode now starts right after the recap, and "Recap skipped" shows once it plays.

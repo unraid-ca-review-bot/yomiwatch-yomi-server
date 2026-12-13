@@ -75,13 +75,14 @@ export function subtitleResult(before: TitleDetail, after: TitleDetail, target: 
 }
 
 /**
- * The result line after a sync of a movie or episode: per subtitle file next to its video (not
- * forced, with a language, not rejected) what the check found, or that there was nothing to sync.
+ * The result line after a sync of a movie or episode: per subtitle file next to its video or
+ * downloaded by Yomi (not forced, with a language, not rejected) what the check found, or that
+ * there was nothing to sync.
  */
 export function syncResult(before: TitleDetail, after: TitleDetail, itemId: number, stillBusy: boolean): SubtitleResult {
   if (stillBusy) return { text: t("sub.stillBusy"), tone: "plain" };
   const files = filesOf(after, { itemId }, before).filter((f) => f.playable);
-  const checked = files.flatMap((f) => (f.subtitleFiles ?? []).filter((s) => s.kind === "sidecar" && !s.forced && s.language && s.status !== "rejected"));
+  const checked = files.flatMap((f) => (f.subtitleFiles ?? []).filter((s) => (s.kind === "sidecar" || s.kind === "download") && !s.forced && s.language && s.status !== "rejected"));
   if (checked.length === 0) return { text: t("sub.sync.nothing"), tone: "plain" };
   const wanted = after.subtitleLanguages ?? [];
   const parts = checked.map((s) => {

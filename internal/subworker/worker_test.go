@@ -2309,3 +2309,134 @@ func TestQueueNewCap(t *testing.T) {
 		t.Fatalf("queued the rest later: %v", got)
 	}
 }
+
+// --- the reference against the audio ---
+
+// refTrack makes Extract return a reference whose cues are marked mark
+// (the fake syncAudio reads it: SHIFT is 1 s off the audio).
+func (e *env) refTrack(mark string) {
+	e.w.cfg.Extract = func(ctx context.Context, fileID int64, path string, index int) ([]byte, error) {
+		e.extracts++
+		return []byte("WEBVTT\n\n" + strings.ReplaceAll(string(srt(mark, 30)), ",", ".")), nil
+	}
+}
+
+// An embedded reference that is itself off the audio is corrected first:
+// a subtitle is aligned against the corrected reference.
+func TestReferenceCorrectedToAudio(t *testing.T) {
+	e := newEnv(t)
+	e.useSpeech()
+	e.refTrack("SHIFT")
+	_, f, p := e.movie("Dune", 1, probeRef, 1)
+	e.sidecar(f, filepath.Join(filepath.Dir(p), "Dune.nl.srt"), "nl", false, srt("SYNC", 30))
+	e.run()
+	if !reflect.DeepEqual(e.syncer.refStarts, []time.Duration{time.Second}) {
+		t.Errorf("reference starts %v, want the corrected 1s", e.syncer.refStarts)
+	}
+	if e.speeches != 1 || e.syncer.audioCalls != 1 {
+		t.Errorf("speeches %d audio syncs %d", e.speeches, e.syncer.audioCalls)
+	}
+	if s := one(t, e.subsOf(f), "sidecar"); s.Status != "in_sync" {
+		t.Errorf("sidecar %+v", s)
+	}
+}
+
+// A download is aligned against the corrected reference too.
+func TestDownloadAgainstCorrectedReference(t *testing.T) {
+	e := newEnv(t)
+	e.useSpeech()
+	e.refTrack("SHIFT")
+	_, f, _ := e.movie("Dune", 1, probeRef, 1)
+	e.client.byHash["h:Dune.mkv"] = []opensubtitles.Candidate{cand(12, "nl")}
+	e.client.files[12] = srt("SYNC", 30)
+	e.run()
+	if !reflect.DeepEqual(e.syncer.refStarts, []time.Duration{time.Second}) {
+		t.Errorf("reference starts %v, want the corrected 1s", e.syncer.refStarts)
+	}
+	if d := one(t, e.subsOf(f), "download"); d.Status != "in_sync" {
+		t.Errorf("download %+v", d)
+	}
+}
+
+// A reference that fits the audio, or that the audio cannot judge, or
+// whose audio cannot be read, is used as it is; the check goes on.
+func TestReferenceKeptWhenAudioDoesNotCorrectIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mark      string
+		speechErr error
+	}{
+		"in sync":      {"SYNC", nil},
+		"inconclusive": {"REF", nil},
+		"no speech":    {"SHIFT", errors.New("ffmpeg failed")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.useSpeech()
+			e.speechErr = tc.speechErr
+			e.refTrack(tc.mark)
+			_, f, p := e.movie("Dune", 1, probeRef, 1)
+			e.sidecar(f, filepath.Join(filepath.Dir(p), "Dune.nl.srt"), "nl", false, srt("SYNC", 30))
+			e.run()
+			if !reflect.DeepEqual(e.syncer.refStarts, []time.Duration{0}) {
+				t.Errorf("reference starts %v, want 0", e.syncer.refStarts)
+			}
+			if s := one(t, e.subsOf(f), "sidecar"); s.Status != "in_sync" {
+				t.Errorf("sidecar %+v", s)
+			}
+		})
+	}
+}
+
+// With audio sync off the reference is not checked against the audio.
+func TestReferenceNotCheckedWithAudioSyncOff(t *testing.T) {
+	e := newEnv(t)
+	e.useSpeech()
+	e.set(subsettings.KeyAudioSync, "off")
+	e.refTrack("SHIFT")
+	_, f, p := e.movie("Dune", 1, probeRef, 1)
+	e.sidecar(f, filepath.Join(filepath.Dir(p), "Dune.nl.srt"), "nl", false, srt("SYNC", 30))
+	e.run()
+	if e.speeches != 0 || !reflect.DeepEqual(e.syncer.refStarts, []time.Duration{0}) {
+		t.Errorf("speeches %d reference starts %v", e.speeches, e.syncer.refStarts)
+	}
+}
+
+// SyncNow aligns a download that was checked before again: corrected in
+// place, the same record.
+func TestSyncNowChecksADownloadAgain(t *testing.T) {
+	e := newEnv(t)
+	item, f, _ := e.movie("Dune", 1, probeRef, 1)
+	e.client.byHash["h:Dune.mkv"] = []opensubtitles.Candidate{cand(12, "nl")}
+	e.client.files[12] = srt("SYNC", 30)
+	e.run()
+	d := one(t, e.subsOf(f), "download")
+	if d.Status != "in_sync" {
+		t.Fatalf("download %+v", d)
+	}
+	// The reference turns out 1 s off the audio.
+	e.useSpeech()
+	e.refTrack("SHIFT")
+	e.syncer.override = func(sub []cue) (outcome, bool) {
+		if e.syncer.refStarts[len(e.syncer.refStarts)-1] != time.Second {
+			return outcome{}, false
+		}
+		out := make([]cue, len(sub))
+		for i, c := range sub {
+			out[i] = cue{Start: c.Start + time.Second, End: c.End + time.Second, Text: c.Text}
+		}
+		return outcome{kind: corrected, cues: out, score: 0.8, correction: `{"ratio":1,"offsetMs":1000}`}, true
+	}
+	if err := e.w.SyncNow(e.ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	e.w.drain(e.ctx)
+	n := one(t, e.subsOf(f), "download")
+	b, _ := os.ReadFile(n.Path)
+	if n.ID != d.ID || n.Status != "in_sync" || n.Correction != `{"ratio":1,"offsetMs":1000}` ||
+		!strings.Contains(string(b), "00:00:01,000 --> 00:00:01,500") {
+		t.Errorf("download %+v file %q", n, b)
+	}
+	if len(e.client.downloaded()) != 1 {
+		t.Errorf("downloaded again: %v", e.client.downloaded())
+	}
+}

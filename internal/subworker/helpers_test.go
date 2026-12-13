@@ -68,6 +68,8 @@ type fakeSyncer struct {
 	texts    []string                        // the first cue of each subtitle judged
 	// audioCalls counts syncAudio calls.
 	audioCalls int
+	// refStarts is the first reference cue's start of each sync call.
+	refStarts []time.Duration
 }
 
 func (f *fakeSyncer) sync(ref, sub []cue) outcome {
@@ -77,6 +79,9 @@ func (f *fakeSyncer) sync(ref, sub []cue) outcome {
 	f.onSync = nil
 	if len(sub) > 0 {
 		f.texts = append(f.texts, sub[0].Text)
+	}
+	if len(ref) > 0 {
+		f.refStarts = append(f.refStarts, ref[0].Start)
 	}
 	over := f.override
 	f.mu.Unlock()

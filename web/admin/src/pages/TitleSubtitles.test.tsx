@@ -348,6 +348,16 @@ describe("syncing subtitles", () => {
     expect(result.closest(".title-files-section")).not.toBeNull();
   });
 
+  it("counts a downloaded subtitle in the result", async () => {
+    routes["POST /items/7/subtitles/sync"] = () => [202];
+    routes["GET /items/7"] = () => [200, detail({ files: [file(1, { subtitleFiles: [sub(5, { kind: "download", status: "in_sync" })] })] })];
+    start();
+    await screen.findByRole("heading", { level: 1, name: "Dune" });
+    await userEvent.click(screen.getByRole("button", { name: "Options for Dune" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sync subtitles" }));
+    expect(await screen.findByText(/^Checked: Dutch: synced/)).toBeTruthy();
+  });
+
   it("syncs an episode from its menu; a season has no sync", async () => {
     routes["GET /items/7"] = () => [
       200,
