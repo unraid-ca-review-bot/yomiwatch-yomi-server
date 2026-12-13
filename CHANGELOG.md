@@ -5,6 +5,8 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-13
+
 ### New Features
 
 - **Find segments for movies and series separately.** Two switches under Admin → Settings → Segments stop the search for movies or for series, for example to save TheIntroDB's daily limit; segments already found keep working.
