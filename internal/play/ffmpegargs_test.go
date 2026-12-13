@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	tonemapXWant   = "tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format="
-	tonemapCPU = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
-	keyframes  = "expr:gte(t,n_forced*4)"
+	tonemapXWant = "tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format="
+	tonemapCPU   = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+	keyframes    = "expr:gte(t,n_forced*4)"
 )
 
 func hlsOut(dir string) []string {

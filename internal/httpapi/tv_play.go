@@ -602,7 +602,11 @@ func (a *API) recordFailure(ctx context.Context, deviceID int64, sig string, ser
 }
 
 // playFailed: POST /api/v1/play/{session}/failed {stage: "video"|"audio"}
-// (omit stage = both) remembers for this device what did not work. A
+// remembers for this device what did not work. Without a stage the report
+// counts against the audio when that was sent as it is (the lighter step),
+// else against the video: one unclear error once put both on the list, and
+// an AAC 7.1 track that the player refused made every HDR video of that
+// device convert for good. A
 // signature only counts from two reports on (from different sessions; a
 // session counts once); after that the next request picks a heavier step.
 // If there is no heavier step left (video already H.264, audio already
@@ -623,6 +627,11 @@ func (a *API) playFailed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sigs := failureSignatures(rec.decision, rec.info, body.Stage)
+	if body.Stage == "" {
+		if audio := failureSignatures(rec.decision, rec.info, "audio"); len(audio) > 0 {
+			sigs = audio
+		}
+	}
 	if len(sigs) == 0 {
 		writeError(w, http.StatusConflict, apierr.CodeNoHeavierStep, "no heavier playback step available")
 		return

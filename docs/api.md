@@ -297,7 +297,8 @@ Anything else is `400 invalid_track_index`.
 
   If the retry works, the step is remembered for that device. A timeout does not trigger a retry.
 - **Reports to `/failed`** are counted per device and per signature (e.g. `hevc-main10-hdr10`,
-  `audio-dts`). From two reports in different sessions on, the server picks a heavier step. An
+  `audio-dts`). A report without `stage` counts against the audio when it was sent unchanged,
+  otherwise against the video. From two reports in different sessions on, the server picks a heavier step. An
   administrator clears them with `DELETE /devices/{id}/failures`, also for a browser (listed with
   `GET /browser-devices`).
 

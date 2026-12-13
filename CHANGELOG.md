@@ -12,6 +12,8 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Bug Fixes
 
+- **Fixed films with 7.1 AAC sound that did not play in the browser or on the TV.** Such a sound track was sent as it is and the player refused it; Yomi now converts it to 5.1 (or stereo where 5.1 cannot play).
+- **Fixed one playback error making every HDR video convert on that device.** When the player could not tell whether the picture or the sound failed, Yomi counted both, so after a film with 7.1 AAC sound every HDR video of that TV or browser was converted, darker and heavier; it now first only converts the sound. **After updating, check Admin → Devices for TVs and Browsers with playback problems and choose Reset.**
 - **Fixed HDR videos that were very dark when converted.** When a device cannot play HDR and Yomi converts the video, an Intel GPU (VA-API, Quick Sync) made the picture about half as bright as it should be; Yomi now converts the colours with a faster filter on the CPU, so the picture looks normal and 4K conversion keeps up better.
 - **Fixed subtitles that were marked synced but ran half a second early or late.** Some videos have a built-in subtitle that is itself a little off, and subtitles synced against it took over that error; with *Check against the audio* on, Yomi now first checks the built-in subtitle against the audio and corrects it. **After updating, use Sync subtitles on a movie or episode whose subtitles feel off (Admin → Movies or Series → a title).**
 

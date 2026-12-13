@@ -432,3 +432,48 @@ func TestStreamCacheHeaders(t *testing.T) {
 		}
 	}
 }
+
+// A report that does not say what failed (no stage) counts against the
+// audio first, the lighter step: only once the audio is converted does it
+// count against the video.
+func TestPlayFailedWithoutStageBlamesTheAudioFirst(t *testing.T) {
+	e := newEnv(t)
+	_, sesTok, _ := e.tvSession()
+	item, _ := e.movie("Alpha", probeH264, "")
+	fail := func(session string) {
+		t.Helper()
+		wantStatus(t, e.do(e.h, "POST", "/api/v1/play/"+session+"/failed", map[string]string{}, withBearer(sesTok)), http.StatusNoContent)
+	}
+	counts := func() map[string]int {
+		t.Helper()
+		rows, err := e.db.Query(`SELECT signature, count FROM play_failures`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]int{}
+		for rows.Next() {
+			var sig string
+			var n int
+			if err := rows.Scan(&sig, &n); err != nil {
+				t.Fatal(err)
+			}
+			out[sig] = n
+		}
+		return out
+	}
+	fail(e.play(sesTok, item, 0).SessionID)
+	fail(e.play(sesTok, item, 0).SessionID)
+	if c := counts(); len(c) != 1 || c["audio-aac"] != 2 {
+		t.Fatalf("after two reports = %v, want only audio-aac", c)
+	}
+	p := e.play(sesTok, item, 0)
+	if d := e.player.lastCall(t).d; d.Method != "audio" || !d.VideoCopy {
+		t.Fatalf("after the audio reports: method %q, video copy %v", d.Method, d.VideoCopy)
+	}
+	// The audio is converted now: the next report is the video's.
+	fail(p.SessionID)
+	if c := counts(); c["h264"] != 1 || c["audio-aac"] != 2 {
+		t.Fatalf("after a report with converted audio = %v", c)
+	}
+}

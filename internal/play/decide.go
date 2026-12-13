@@ -107,6 +107,11 @@ func audioCopyable(a probe.Audio, caps Capabilities) bool {
 	if !slices.Contains(caps.Audio, a.Codec) {
 		return false
 	}
+	// AAC 7.1: Chrome and the TV app refuse the segments ("stream parsing
+	// failed"), though MediaSource says it can play 8 channels.
+	if a.Codec == "aac" && a.Channels > 6 {
+		return false
+	}
 	if a.Codec == "dts" {
 		switch a.Profile {
 		case "", "DTS", "DTS-ES", "DTS 96/24":
