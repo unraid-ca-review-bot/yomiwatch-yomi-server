@@ -5,6 +5,16 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### Changes & Improvements
+
+- **Reset a browser's playback problems.** A browser that had trouble playing some titles kept getting them converted, and there was no way to undo that; Admin → Devices now lists such browsers under Browsers with playback problems, with Reset, like a TV.
+- **Sync subtitles also checks downloaded subtitles again.** Until now it only checked the subtitle files next to the video and downloads not checked yet; a downloaded subtitle that was synced before is now aligned again too (Admin → Movies or Series → a title → Sync subtitles).
+
+### Bug Fixes
+
+- **Fixed HDR videos that were very dark when converted.** When a device cannot play HDR and Yomi converts the video, an Intel GPU (VA-API, Quick Sync) made the picture about half as bright as it should be; Yomi now converts the colours with a faster filter on the CPU, so the picture looks normal and 4K conversion keeps up better.
+- **Fixed subtitles that were marked synced but ran half a second early or late.** Some videos have a built-in subtitle that is itself a little off, and subtitles synced against it took over that error; with *Check against the audio* on, Yomi now first checks the built-in subtitle against the audio and corrects it. **After updating, use Sync subtitles on a movie or episode whose subtitles feel off (Admin → Movies or Series → a title).**
+
 ## [0.11.0] - 2026-12-13
 
 ### New Features
@@ -14,14 +24,10 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Changes & Improvements
 
-- **Reset a browser's playback problems.** A browser that had trouble playing some titles kept getting them converted, and there was no way to undo that; Admin → Devices now lists such browsers under Browsers with playback problems, with Reset, like a TV.
-- **Sync subtitles also checks downloaded subtitles again.** Until now it only checked the subtitle files next to the video and downloads not checked yet; a downloaded subtitle that was synced before is now aligned again too (Admin → Movies or Series → a title → Sync subtitles).
 - **The movie list only shows the subtitle languages you search for.** Like the series list, Admin → Movies now shows just the languages set under Admin → Settings → Subtitles and whether each movie has them, without the other languages in the file; with subtitles off the column is gone. A movie's page still lists every subtitle.
 
 ### Bug Fixes
 
-- **Fixed HDR videos that were very dark when converted.** When a device cannot play HDR and Yomi converts the video, an Intel GPU (VA-API, Quick Sync) made the picture about half as bright as it should be; Yomi now converts the colours with a faster filter on the CPU, so the picture looks normal and 4K conversion keeps up better.
-- **Fixed subtitles that were marked synced but ran half a second early or late.** Some videos have a built-in subtitle that is itself a little off, and subtitles synced against it took over that error; with *Check against the audio* on, Yomi now first checks the built-in subtitle against the audio and corrects it. **After updating, use Sync subtitles on a movie or episode whose subtitles feel off (Admin → Movies or Series → a title).**
 - **Fixed recaps found in the middle of an episode.** The audio analysis took music that also plays in an earlier episode for a recap, even minutes into an episode; a recap now has to start in the first 15 seconds and then runs from the start. After updating, Yomi analyses the seasons with such a recap again.
 - **Fixed heads cut off in the web app's banners.** On Home and on a title's page the background picture now lines up with its top edge, so on a wide screen the faces in it stay in view.
 - **Fixed episodes in the browser playing the recap after "Recap skipped".** When an episode started with a recap, the web player showed "Recap skipped" while it was still loading and then played the recap anyway; the episode now starts right after the recap, and "Recap skipped" shows once it plays.
