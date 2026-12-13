@@ -20,3 +20,6 @@ updates:
     # The SDK is bumped by hand, in the commit with the code that uses the new version.
     ignore:
       - dependency-name: "@yomiwatch/sdk"
+      # The types follow the Node version we run (24), not the newest one.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
