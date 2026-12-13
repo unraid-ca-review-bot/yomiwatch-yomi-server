@@ -32,6 +32,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/lanannounce"
 	"github.com/yomiwatch/yomi-server/internal/listen"
 	"github.com/yomiwatch/yomi-server/internal/opensubtitles"
+	"github.com/yomiwatch/yomi-server/internal/picworker"
 	"github.com/yomiwatch/yomi-server/internal/play"
 	"github.com/yomiwatch/yomi-server/internal/probe"
 	"github.com/yomiwatch/yomi-server/internal/providers"
@@ -321,6 +322,14 @@ func run(cfg config.Config, log *slog.Logger) error {
 		AudioAvailable: audioAvailable,
 	})
 
+	// Text burned into the bottom of the picture of the played files with a
+	// subtitle in a wanted language, so subtitles over it move to the top:
+	// every minute, one ffmpeg at a time, while nobody watches.
+	picWorker := picworker.New(picworker.Config{
+		DB: database, ReadDB: readDB, FFmpeg: cfg.FFmpeg, Logger: log,
+		MetadataLanguage: func(context.Context) string { return api.MetadataLanguage() },
+	})
+
 	// Scans a library soon after its files change. It scans through api
 	// (assigned just below), like the scan loop, and api calls its Reload.
 	w := watch.New(func(ctx context.Context) ([]watch.Library, error) {
@@ -478,6 +487,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 	bg.Go(func() { subWorker.Run(ctx) })
 
 	bg.Go(func() { segWorker.Run(ctx) })
+
+	bg.Go(func() { picWorker.Run(ctx) })
 
 	var runErr error
 	select {

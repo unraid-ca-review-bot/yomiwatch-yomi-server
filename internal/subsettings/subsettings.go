@@ -21,7 +21,18 @@ const (
 	// embedded text subtitle to compare with; "off" turns it off, anything
 	// else (or absent) is on.
 	KeyAudioSync = "subtitle_audio_sync"
+	// KeyPictureText: find text burned into the bottom of the picture and
+	// move subtitles over it to the top; "off" turns it off, anything else
+	// (or absent) is on.
+	KeyPictureText = "subtitle_picture_text"
 )
+
+// PictureText reports whether text in the picture is looked for (on unless
+// the setting is "off").
+func PictureText(get Getter) bool {
+	v, _ := get(KeyPictureText)
+	return v != "off"
+}
 
 // AudioSync reports whether subtitles are checked against the audio (on
 // unless the setting is "off").
