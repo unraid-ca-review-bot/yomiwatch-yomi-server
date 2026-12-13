@@ -9,8 +9,6 @@ import { serverNow } from "../clock";
 import { t } from "../i18n";
 import { addedText, qualityLabels, runtimeText } from "../mediaFormat";
 import { ratingLabel, useRatingSystem } from "../ratings";
-import { languageShort } from "../titleFormat";
-import FoldedLanguages, { MAX_CHIPS } from "./FoldedLanguages";
 import Badge from "./Badge";
 import Icon from "./Icon";
 import type { MediaViewProps } from "./mediaView";
@@ -26,9 +24,8 @@ export default function MediaTable(props: MediaViewProps) {
   /** "2021" and "2 h 31 min" (movie) or "2021" (series). */
   const sub = (item: BrowseItem) => [item.year && String(item.year), movies() && item.durationS > 0 && runtimeText(item.durationS)];
 
-  /** The embedded languages nobody asked for, after the wanted ones. */
+  /** The wanted subtitle languages: the only ones shown, for movies and series alike. */
   const languages = () => props.languages ?? [];
-  const otherLanguages = (item: BrowseItem) => item.subtitleLanguages.filter((l) => !languages().includes(l));
 
   const episodes = (item: BrowseItem) => [
     t("media.seasons", { count: item.seasonCount, n: item.seasonCount }),
@@ -53,7 +50,9 @@ export default function MediaTable(props: MediaViewProps) {
               }
             >
               <th scope="col">{t("media.col.quality")}</th>
-              <th scope="col">{t("media.col.subtitles")}</th>
+              <Show when={languages().length > 0}>
+                <th scope="col">{t("media.col.subtitles")}</th>
+              </Show>
             </Show>
             <th scope="col">{t("media.col.age")}</th>
             <th scope="col">{t("media.col.added")}</th>
@@ -120,17 +119,13 @@ export default function MediaTable(props: MediaViewProps) {
                       </span>
                     </Show>
                   </td>
-                  <td>
-                    <Show
-                      when={languages().length > 0 || item.subtitleLanguages.length > 0}
-                      fallback={<span class="media-none">–</span>}
-                    >
+                  <Show when={languages().length > 0}>
+                    <td>
                       <span class="media-cell-list">
                         <For each={languages()}>{(l) => <SubtitleChip language={l} state={item.subtitleStatus?.[l] ?? "none"} />}</For>
-                        <FoldedLanguages languages={otherLanguages(item).map(languageShort)} room={Math.max(0, MAX_CHIPS - languages().length)} />
                       </span>
-                    </Show>
-                  </td>
+                    </td>
+                  </Show>
                 </Show>
                 <td>
                   <Show

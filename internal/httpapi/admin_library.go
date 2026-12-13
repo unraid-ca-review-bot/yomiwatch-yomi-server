@@ -19,7 +19,6 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/apierr"
 	"github.com/yomiwatch/yomi-server/internal/catalog"
 	"github.com/yomiwatch/yomi-server/internal/library"
-	"github.com/yomiwatch/yomi-server/internal/play"
 	"github.com/yomiwatch/yomi-server/internal/scan"
 	"github.com/yomiwatch/yomi-server/internal/subs"
 	"github.com/yomiwatch/yomi-server/internal/tmdb"
@@ -1000,10 +999,9 @@ type adminBrowseItemJSON struct {
 
 	// Of the played file (movies); zero values for a series or a movie
 	// without a usable file.
-	DurationS         float64            `json:"durationS"`
-	Quality           *catalog.VideoInfo `json:"quality"`
-	SubtitleLanguages []string           `json:"subtitleLanguages"` // track order, deduplicated, unknown dropped
-	SeasonCount       int                `json:"seasonCount"`       // series: seasons (not specials) with episodes; 0 for movies
+	DurationS   float64            `json:"durationS"`
+	Quality     *catalog.VideoInfo `json:"quality"`
+	SeasonCount int                `json:"seasonCount"` // series: seasons (not specials) with episodes; 0 for movies
 
 	// Per wanted language: ok | pending | partial | none. A series folds its
 	// episodes; SubtitleCoverage counts them (series only).
@@ -1128,7 +1126,6 @@ func (a *API) browseItems(w http.ResponseWriter, r *http.Request, off, lim int) 
 		}
 		b.adminItemJSON = it
 		b.SuggestedQuery, b.SuggestedYear = suggestionFor(it)
-		b.SubtitleLanguages = []string{}
 		b.SubtitleStatus = map[string]string{}
 		if poster != "" {
 			b.Poster = a.catalog.ImageURL(poster)
@@ -1158,12 +1155,6 @@ func (a *API) browseItems(w http.ResponseWriter, r *http.Request, off, lim int) 
 		}
 		items[i].DurationS = pf.Info.DurationS
 		items[i].Quality = catalog.VideoOf(pf.Info)
-		for _, st := range pf.Info.Subtitles {
-			l := subs.ISO1(st.Language)
-			if l != "" && !st.Image && play.IsTextSubtitle(st.Codec) && !slices.Contains(items[i].SubtitleLanguages, l) {
-				items[i].SubtitleLanguages = append(items[i].SubtitleLanguages, l)
-			}
-		}
 	}
 	if err := a.pageSubtitles(r.Context(), items, files, langs); err != nil {
 		a.internal(w, err)

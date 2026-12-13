@@ -5,6 +5,10 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### Changes & Improvements
+
+- **The movie list only shows the subtitle languages you search for.** Like the series list, Admin → Movies now shows just the languages set under Admin → Settings → Subtitles and whether each movie has them, without the other languages in the file; with subtitles off the column is gone. A movie's page still lists every subtitle.
+
 ### Bug Fixes
 
 - **Fixed episodes in the browser starting from the beginning after "Recap skipped".** When an episode started with a recap, the web player showed "Recap skipped" while it was still loading and then played the recap anyway; it now skips it once the episode plays.

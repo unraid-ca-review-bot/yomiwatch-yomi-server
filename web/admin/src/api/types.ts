@@ -682,8 +682,6 @@ export interface BrowseItem extends Item {
   durationS: number;
   /** Best video of the title; null when unknown. */
   quality: VideoInfo | null;
-  /** Language codes of the subtitles of the title. */
-  subtitleLanguages: string[];
   /** Per wanted language the state of the played file (a series folds its episodes); absent on older servers. */
   subtitleStatus?: Record<string, SubtitleState>;
   /** Series only: per wanted language how many episodes have a subtitle. */

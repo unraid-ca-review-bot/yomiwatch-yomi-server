@@ -31,7 +31,6 @@ function item(id: number, over: Partial<BrowseItem> = {}): BrowseItem {
     episodeCount: 0,
     durationS: 0,
     quality: null,
-    subtitleLanguages: [],
     seasonCount: 0,
     ...over,
   };

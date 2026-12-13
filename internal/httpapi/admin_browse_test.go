@@ -27,8 +27,7 @@ type browseItemResp struct {
 		Height int    `json:"height"`
 		HDR    string `json:"hdr"`
 	} `json:"quality"`
-	SubtitleLanguages []string `json:"subtitleLanguages"`
-	SeasonCount       int      `json:"seasonCount"`
+	SeasonCount int `json:"seasonCount"`
 
 	SubtitleStatus   map[string]string `json:"subtitleStatus"`
 	SubtitleCoverage map[string]struct {
@@ -511,11 +510,11 @@ func TestBrowseRowDetails(t *testing.T) {
 		switch it.ID {
 		case uhd:
 			if it.Quality == nil || it.Quality.Width != 3840 || it.Quality.HDR != "hdr10" || it.DurationS <= 0 ||
-				fmt.Sprint(it.SubtitleLanguages) != "[en nl]" || it.SeasonCount != 0 {
+				it.SeasonCount != 0 {
 				t.Fatalf("uhd = %+v", it)
 			}
 		case bad:
-			if it.Quality != nil || it.DurationS != 0 || it.SubtitleLanguages == nil || len(it.SubtitleLanguages) != 0 {
+			if it.Quality != nil || it.DurationS != 0 {
 				t.Fatalf("bad = %+v", it)
 			}
 		}
@@ -536,7 +535,7 @@ func TestBrowseRowDetails(t *testing.T) {
 			show = it
 		}
 	}
-	if it := show; it.SeasonCount != 2 || it.EpisodeCount != 3 || it.SubtitleLanguages == nil || len(it.SubtitleLanguages) != 0 || it.Quality != nil {
+	if it := show; it.SeasonCount != 2 || it.EpisodeCount != 3 || it.Quality != nil {
 		t.Fatalf("series = %+v", it)
 	}
 }

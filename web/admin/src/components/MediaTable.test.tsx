@@ -29,7 +29,6 @@ function item(id: number, over: Partial<BrowseItem> = {}): BrowseItem {
     episodeCount: 0,
     durationS: 0,
     quality: null,
-    subtitleLanguages: [],
     seasonCount: 0,
     ...over,
   };
@@ -48,15 +47,14 @@ function show(kind: "movie" | "series", items: BrowseItem[], onEdit = vi.fn(), o
 const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
 
 describe("MediaTable subtitle chips", () => {
-  it("shows the state of each wanted language; other languages past 3 fold behind +N", () => {
-    show("movie", [item(1, { subtitleLanguages: ["en", "fr"], subtitleStatus: { nl: "ok", en: "pending", de: "none" } })], vi.fn(), vi.fn(), ["nl", "en", "de"]);
+  it("shows only the wanted languages, each with its state", () => {
+    show("movie", [item(1, { subtitleStatus: { nl: "ok", en: "pending", de: "none" } })], vi.fn(), vi.fn(), ["nl", "en", "de"]);
     const cell = screen.getByText("NL").closest("td")!;
     const chips = [...cell.querySelectorAll(".media-lang")];
     expect(chips.map((c) => [c.textContent, c.className])).toEqual([
       ["NL (Dutch subtitle, synced)", "media-lang media-lang-ok"],
       ["EN (English subtitle, not checked yet)", "media-lang media-lang-pending"],
       ["DE (No German subtitle)", "media-lang media-lang-none"],
-      ["+1", "media-lang media-lang-more"],
     ]);
     expect(chips[0].querySelector("svg")).toBeTruthy();
     expect(chips[1].querySelector("svg")).toBeNull();
@@ -83,33 +81,16 @@ describe("MediaTable subtitle chips", () => {
     ]);
   });
 
-  it("falls back to the embedded languages without a status", () => {
-    show("movie", [item(1, { subtitleLanguages: ["en"] })]);
-    expect(screen.getByText("EN").className).toBe("media-lang");
-  });
-
-  it("shows every chip when there are 2 or fewer", () => {
-    show("movie", [item(1, { subtitleLanguages: ["en"] })], vi.fn(), vi.fn(), ["nl"]);
-    expect(document.querySelectorAll(".media-lang")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: /^Also:/ })).toBeNull();
-  });
-
-  it("folds the other languages past 2 behind a +N button", () => {
-    show("movie", [item(1, { subtitleLanguages: ["en", "fr", "de", "es", "it"] })], vi.fn(), vi.fn(), ["nl"]);
-    const texts = () => [...document.querySelectorAll(".media-lang")].map((c) => c.textContent);
-    expect(texts()).toEqual(["NL (No Dutch subtitle)", "EN", "+4"]);
-    const more = screen.getByRole("button", { name: "Also: FR, DE, ES, IT" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(more);
-    expect(texts()).toEqual(["NL (No Dutch subtitle)", "EN", "FR", "DE", "ES", "IT", "Show fewer"]);
-    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
-    expect(texts()).toEqual(["NL (No Dutch subtitle)", "EN", "+4"]);
+  it("has no subtitle column without wanted languages", () => {
+    show("movie", [item(1)]);
+    expect(headers()).toEqual(["Title", "Quality", "Age", "Added", "Options"]);
+    expect(document.querySelector(".media-lang")).toBeNull();
   });
 });
 
 describe("MediaTable", () => {
   it("has the movie columns", () => {
-    show("movie", [item(1)]);
+    show("movie", [item(1)], vi.fn(), vi.fn(), ["nl"]);
     expect(headers()).toEqual(["Title", "Quality", "Subtitles", "Age", "Added", "Options"]);
   });
 
@@ -128,18 +109,18 @@ describe("MediaTable", () => {
         year: 2021,
         durationS: 9060,
         quality: { width: 3840, height: 2160, hdr: "hdr10" },
-        subtitleLanguages: ["eng", "nl"],
         rating: 12,
         addedAt: added,
+        subtitleStatus: { nl: "ok" },
       }),
-    ]);
+    ], vi.fn(), vi.fn(), ["nl", "en"]);
     const link = screen.getAllByRole("link", { name: /Dune/ })[0];
     expect(link.getAttribute("href")).toBe("/titles/7");
     expect(screen.getByText(meta("2021", "2 h 31 min"))).toBeTruthy();
     expect(screen.getByText("4K")).toBeTruthy();
     expect(screen.getByText("HDR10")).toBeTruthy();
-    expect(screen.getByText("EN")).toBeTruthy();
     expect(screen.getByText("NL")).toBeTruthy();
+    expect(screen.getByText("EN")).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
     expect(screen.getByText("3 days ago")).toBeTruthy();
   });
@@ -155,12 +136,12 @@ describe("MediaTable", () => {
   it("shows a dash for the age of an unrecognized row instead of Fill in", () => {
     show("movie", [item(8, { status: "unrecognized", path: "/media/films/x.mkv" })]);
     expect(screen.queryByRole("button", { name: "Fill in" })).toBeNull();
-    expect(screen.getAllByText("–").length).toBe(3);
+    expect(screen.getAllByText("–").length).toBe(2);
   });
 
-  it("shows a dash without quality or subtitles", () => {
+  it("shows a dash without quality", () => {
     show("movie", [item(1)]);
-    expect(screen.getAllByText("–").length).toBe(2);
+    expect(screen.getAllByText("–").length).toBe(1);
   });
 
   it("opens Edit title from Fill in when the age is missing", () => {
@@ -183,7 +164,7 @@ describe("MediaTable", () => {
 
   it("speaks Dutch", () => {
     setLang("nl");
-    show("movie", [item(1, { title: "Dune" })]);
+    show("movie", [item(1, { title: "Dune" })], vi.fn(), vi.fn(), ["nl"]);
     expect(headers()).toEqual(["Titel", "Kwaliteit", "Ondertitels", "Leeftijd", "Toegevoegd", "Opties"]);
     expect(screen.getByRole("button", { name: "Invullen" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Opties voor Dune" })).toBeTruthy();
