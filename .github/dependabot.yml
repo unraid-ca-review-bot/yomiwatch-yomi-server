@@ -17,3 +17,6 @@ updates:
     directories: ["/web/app", "/web/admin"]
     schedule:
       interval: weekly
+    # The SDK is bumped by hand, in the commit with the code that uses the new version.
+    ignore:
+      - dependency-name: "@yomiwatch/sdk"
