@@ -5,6 +5,10 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### New Features
+
+- **Subtitles move away from text in the picture.** When a video has its own text at the bottom, such as an English translation when someone speaks Italian, the subtitle is shown at the top for that moment, in the web app, on the TV and on iPhone and iPad; switch it off under Admin → Settings → Subtitles. Yomi looks at each video once in the background; the first run takes a while and pauses while someone watches.
+
 ### Changes & Improvements
 
 - **The movie list only shows the subtitle languages you search for.** Like the series list, Admin → Movies now shows just the languages set under Admin → Settings → Subtitles and whether each movie has them, without the other languages in the file; with subtitles off the column is gone. A movie's page still lists every subtitle.

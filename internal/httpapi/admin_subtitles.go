@@ -108,6 +108,20 @@ func (a *API) subtitleError(w http.ResponseWriter, err error) {
 	}
 }
 
+// PictureTextStatus is the picture text worker as the admin API sees it:
+// how many of the files it looks at are checked.
+type PictureTextStatus interface {
+	Status(ctx context.Context) (checked, total int, err error)
+}
+
+// subtitleStatusJSON is GET /subtitles/status: the subtitle worker's state
+// and the progress of the picture text worker.
+type subtitleStatusJSON struct {
+	SubtitleStatus
+	PictureTextChecked int `json:"pictureTextChecked"`
+	PictureTextTotal   int `json:"pictureTextTotal"`
+}
+
 func (a *API) subtitleStatus(w http.ResponseWriter, r *http.Request) {
 	svc := a.subtitleService(w)
 	if svc == nil {
@@ -118,7 +132,14 @@ func (a *API) subtitleStatus(w http.ResponseWriter, r *http.Request) {
 		a.subtitleError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, st)
+	out := subtitleStatusJSON{SubtitleStatus: st}
+	if a.cfg.PictureText != nil {
+		if out.PictureTextChecked, out.PictureTextTotal, err = a.cfg.PictureText.Status(r.Context()); err != nil {
+			a.internal(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // searchSubtitles queues a movie, episode, season or series; 202.

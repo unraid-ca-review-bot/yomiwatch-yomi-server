@@ -230,6 +230,9 @@ type Config struct {
 	// SubtitleService is the subtitle worker; nil: not configured, and the
 	// subtitle endpoints answer 409 subtitles_off.
 	SubtitleService SubtitleService
+	// PictureText is the picture text worker, for its progress in GET
+	// /subtitles/status; nil: the counts are 0.
+	PictureText PictureTextStatus
 	// SegmentService is the segment worker; nil: GET /segments/status
 	// answers 409 segments_off and opening an item queues nothing.
 	SegmentService segsettings.Service

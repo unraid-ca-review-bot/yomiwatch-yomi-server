@@ -536,6 +536,59 @@ func TestSubtitleAudioSyncSetting(t *testing.T) {
 	}
 }
 
+func TestSubtitlePictureTextSetting(t *testing.T) {
+	e := newEnv(t)
+	get := func() bool {
+		return decodeBody[settingsJSON](t, e.adminDo("GET", "/settings", nil)).SubtitlePictureText
+	}
+	if !get() {
+		t.Fatal("absent must be on")
+	}
+	wantStatus(t, e.adminDo("PUT", "/settings", map[string]any{"subtitlePictureText": false}), 200)
+	if get() {
+		t.Fatal("after false: still on")
+	}
+	var v string
+	if err := e.db.QueryRow(`SELECT value FROM settings WHERE key = 'subtitle_picture_text'`).Scan(&v); err != nil || v != "off" {
+		t.Fatalf("stored = %q, %v", v, err)
+	}
+	wantStatus(t, e.adminDo("PUT", "/settings", map[string]any{"subtitleLanguages": []string{"nl"}}), 200)
+	if get() {
+		t.Fatal("an unrelated PUT must not change it")
+	}
+	wantStatus(t, e.adminDo("PUT", "/settings", map[string]any{"subtitlePictureText": true}), 200)
+	if !get() {
+		t.Fatal("after true: off")
+	}
+}
+
+type fakePictureText struct{ checked, total int }
+
+func (f fakePictureText) Status(context.Context) (int, int, error) { return f.checked, f.total, nil }
+
+func TestSubtitleStatusPictureText(t *testing.T) {
+	type st struct {
+		Enabled bool `json:"enabled"`
+		Checked *int `json:"pictureTextChecked"`
+		Total   *int `json:"pictureTextTotal"`
+	}
+	e := newEnv(t, func(c *Config) {
+		c.SubtitleService = &fakeSubtitles{}
+		c.PictureText = fakePictureText{checked: 120, total: 800}
+	})
+	got := decodeBody[st](t, e.adminDo("GET", "/subtitles/status", nil))
+	if got.Checked == nil || *got.Checked != 120 || got.Total == nil || *got.Total != 800 {
+		t.Fatalf("status = %+v", got)
+	}
+
+	// Without the worker the counts are 0.
+	e = newEnv(t, func(c *Config) { c.SubtitleService = &fakeSubtitles{} })
+	got = decodeBody[st](t, e.adminDo("GET", "/subtitles/status", nil))
+	if got.Checked == nil || *got.Checked != 0 || got.Total == nil || *got.Total != 0 {
+		t.Fatalf("status without worker = %+v", got)
+	}
+}
+
 // A scan from the admin screen queues the new titles for subtitles after
 // its enrichment (the search needs the TMDB match).
 func TestScanQueuesNewSubtitles(t *testing.T) {

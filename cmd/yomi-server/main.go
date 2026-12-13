@@ -362,6 +362,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		},
 		SubtitleDir:     filepath.Join(cfg.TranscodeDir, "subs"),
 		SubtitleService: subWorker, SubtitleProviders: subProviders,
+		PictureText:    picWorker,
 		SegmentService: segWorker, Providers: segProviders,
 		AudioAvailable: audioAvailable,
 		AdminHosts:     cfg.AdminHosts,

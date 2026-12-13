@@ -39,6 +39,7 @@ interface SubtitleChanges {
   subtitleLanguages?: string[];
   subtitleTimes?: string[];
   subtitleAudioSync?: boolean;
+  subtitlePictureText?: boolean;
 }
 
 // Errors of Save shown at their field; the rest in the save bar.
@@ -52,6 +53,10 @@ export default function Subtitles() {
   const [times, setTimes] = createSignal<string[]>([]);
   const [audioSync, setAudioSync] = createSignal(true);
   const audioSyncId = createUniqueId();
+  const [pictureText, setPictureText] = createSignal(true);
+  const pictureTextId = createUniqueId();
+  // The picture text worker's progress; undefined until known.
+  const [pictureProgress, setPictureProgress] = createSignal<{ checked: number; total: number }>();
   const [newTime, setNewTime] = createSignal("");
   const [timeInvalid, setTimeInvalid] = createSignal(false);
   // The providers as saved, and the page's input: their order and switches.
@@ -90,6 +95,7 @@ export default function Subtitles() {
       setLanguages(s.subtitleLanguages ?? []);
       setTimes(s.subtitleTimes ?? []);
       setAudioSync(s.subtitleAudioSync !== false);
+      setPictureText(s.subtitlePictureText !== false);
       setTimeInvalid(false);
     },
     changes(s) {
@@ -97,6 +103,7 @@ export default function Subtitles() {
       if (languages().join() !== (s.subtitleLanguages ?? []).join()) c.subtitleLanguages = languages();
       if (times().join() !== (s.subtitleTimes ?? []).join()) c.subtitleTimes = times();
       if (audioSync() !== (s.subtitleAudioSync !== false)) c.subtitleAudioSync = audioSync();
+      if (pictureText() !== (s.subtitlePictureText !== false)) c.subtitlePictureText = pictureText();
       return c;
     },
     onError: () => {
@@ -130,8 +137,13 @@ export default function Subtitles() {
     try {
       const st = await api<SubtitleStatus>("GET", "/subtitles/status");
       setStatus(st.enabled ? st : undefined); // no active provider: the line stays away
+      // The picture text progress does not need a provider.
+      setPictureProgress(
+        st.pictureTextTotal ? { checked: st.pictureTextChecked ?? 0, total: st.pictureTextTotal } : undefined,
+      );
     } catch {
       setStatus(undefined); // subtitles_off (no subtitle worker): the line stays away
+      setPictureProgress(undefined);
     }
   }
 
@@ -325,6 +337,29 @@ export default function Subtitles() {
             <p class="settings-note" id={`${audioSyncId}-hint`}>
               {t("settings.subtitleAudioSyncHint")}
             </p>
+          </section>
+
+          <section class="card" aria-label={t("settings.subtitlePictureText")}>
+            <div class="settings-row">
+              <Switch
+                id={pictureTextId}
+                labelledBy={`${pictureTextId}-text`}
+                describedBy={`${pictureTextId}-hint`}
+                checked={pictureText()}
+                onChange={setPictureText}
+              />
+              <span id={`${pictureTextId}-text`}>{t("settings.subtitlePictureText")}</span>
+            </div>
+            <p class="settings-note" id={`${pictureTextId}-hint`}>
+              {t("settings.subtitlePictureTextHint")}
+            </p>
+            <Show when={pictureText() && pictureProgress()}>
+              {(p) => (
+                <p class="settings-note" role="status">
+                  {t("settings.subtitlePictureTextProgress", { n: p().checked, total: p().total })}
+                </p>
+              )}
+            </Show>
           </section>
         </>
       )}

@@ -113,6 +113,50 @@ describe("Subtitles: languages and times", () => {
     expect(screen.getByRole("switch", { name: "Check against the audio" }).getAttribute("aria-checked")).toBe("false");
   });
 
+  it("shows the picture text switch on by default and saves it off", async () => {
+    start();
+    await loaded();
+    const sw = screen.getByRole("switch", { name: "Move subtitles away from text in the picture" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(
+      screen.getByText(
+        "When the picture has its own text at the bottom, such as a translation, the subtitle moves to the top. Yomi looks at each video once, in the background, and waits while someone watches.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(sw);
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(srv.bodies["PUT /settings"]).toEqual({ subtitlePictureText: false }));
+  });
+
+  it("shows the picture text switch off as saved", async () => {
+    start({ subtitlePictureText: false });
+    await loaded();
+    expect(screen.getByRole("switch", { name: "Move subtitles away from text in the picture" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("shows the picture text progress while the switch is on", async () => {
+    srv.routes["GET /subtitles/status"] = () => [
+      200,
+      { enabled: false, downloadedToday: 0, remaining: null, nextRun: 0, running: false, pictureTextChecked: 120, pictureTextTotal: 800 },
+    ];
+    start();
+    await loaded();
+    expect(await screen.findByText("Checked 120 of 800 videos")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Move subtitles away from text in the picture" }));
+    expect(screen.queryByText("Checked 120 of 800 videos")).toBeNull();
+  });
+
+  it("leaves the picture text progress out without videos to check", async () => {
+    srv.routes["GET /subtitles/status"] = () => [
+      200,
+      { enabled: true, downloadedToday: 3, remaining: 17, nextRun: 0, running: false, pictureTextChecked: 0, pictureTextTotal: 0 },
+    ];
+    start();
+    await loaded();
+    await screen.findByText("Downloaded today: 3 / 20");
+    expect(screen.queryByText(/^Checked /)).toBeNull();
+  });
+
   it("removes a language", async () => {
     start({ subtitleLanguages: ["nl", "en"] });
     await loaded();

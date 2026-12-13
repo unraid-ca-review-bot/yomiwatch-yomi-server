@@ -824,6 +824,9 @@ type settingsJSON struct {
 	// SubtitleAudioSync: videos without a built-in subtitle are checked
 	// against the audio (default on).
 	SubtitleAudioSync bool `json:"subtitleAudioSync"`
+	// SubtitlePictureText: cues over text at the bottom of the picture
+	// move to the top (default on).
+	SubtitlePictureText bool `json:"subtitlePictureText"`
 	// AdminConfirmPassword: changes in the admin screen to accounts,
 	// access, TVs and settings need the password, at most every 10
 	// minutes (default off).
@@ -915,6 +918,7 @@ func (a *API) currentSettings(r *http.Request) settingsJSON {
 	s.SubtitleLanguages = a.SubtitleLanguages(ctx)
 	s.SubtitleTimes = a.SubtitleTimes(ctx)
 	s.SubtitleAudioSync = subsettings.AudioSync(a.subGetter(ctx))
+	s.SubtitlePictureText = subsettings.PictureText(a.subGetter(ctx))
 	s.AdminConfirmPassword = a.adminConfirmPassword(ctx)
 	return s
 }
@@ -962,9 +966,10 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		AnnounceLAN      *bool   `json:"announceLan"`
 
 		// Languages and times replace the list.
-		SubtitleLanguages *[]string `json:"subtitleLanguages"`
-		SubtitleTimes     *[]string `json:"subtitleTimes"`
-		SubtitleAudioSync *bool     `json:"subtitleAudioSync"`
+		SubtitleLanguages   *[]string `json:"subtitleLanguages"`
+		SubtitleTimes       *[]string `json:"subtitleTimes"`
+		SubtitleAudioSync   *bool     `json:"subtitleAudioSync"`
+		SubtitlePictureText *bool     `json:"subtitlePictureText"`
 
 		AdminConfirmPassword *bool `json:"adminConfirmPassword"`
 	}
@@ -1047,6 +1052,13 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			clearKeys = append(clearKeys, subsettings.KeyAudioSync)
 		} else {
 			set[subsettings.KeyAudioSync] = "off"
+		}
+	}
+	if b.SubtitlePictureText != nil {
+		if *b.SubtitlePictureText {
+			clearKeys = append(clearKeys, subsettings.KeyPictureText)
+		} else {
+			set[subsettings.KeyPictureText] = "off"
 		}
 	}
 	if b.AdminConfirmPassword != nil {

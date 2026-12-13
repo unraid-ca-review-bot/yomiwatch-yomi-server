@@ -348,6 +348,8 @@ export interface Settings {
   subtitleTimes?: string[];
   /** Check subtitles of videos without a built-in subtitle against the audio; absent means on. */
   subtitleAudioSync?: boolean;
+  /** Whether subtitles move to the top over text at the bottom of the picture. Optional only for older servers (on). */
+  subtitlePictureText?: boolean;
 }
 
 /** A field of a provider's settings (GET /providers). */
@@ -417,6 +419,9 @@ export interface SubtitleStatus {
   running: boolean;
   /** Items still waiting for the worker; absent on servers that do not say. */
   queued?: number;
+  /** Played files checked for text in the picture, of `pictureTextTotal`; absent on older servers. */
+  pictureTextChecked?: number;
+  pictureTextTotal?: number;
 }
 
 /** GET /segments/sources entry: `chapters`, the added segment providers and `audio`, in the order they are used. */
