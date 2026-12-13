@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,8 +17,11 @@ import (
 
 	"github.com/yomiwatch/yomi-server/internal/apierr"
 	"github.com/yomiwatch/yomi-server/internal/catalog"
+	"github.com/yomiwatch/yomi-server/internal/picturetext"
+	"github.com/yomiwatch/yomi-server/internal/picworker"
 	"github.com/yomiwatch/yomi-server/internal/play"
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/subsettings"
 )
 
 const (
@@ -314,7 +318,44 @@ func (a *API) subtitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	if ranges := a.pictureText(r.Context(), fileID); len(ranges) > 0 {
+		if b, err := io.ReadAll(vtt); err == nil {
+			if marked := picturetext.MarkTop(b, ranges); !bytes.Equal(marked, b) {
+				// No Last-Modified: the changed body must not share a
+				// validator with the unchanged one (the switch can turn,
+				// the ranges can come later), so no client ever gets a
+				// 304 for a copy of the other.
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(marked))
+				return
+			}
+		}
+		if _, err := vtt.Seek(0, io.SeekStart); err != nil {
+			a.internal(w, err)
+			return
+		}
+	}
 	http.ServeContent(w, r, "", fi.ModTime(), vtt)
+}
+
+// pictureText gives the stored ranges with text in the picture of a file
+// (media time, as the cached WebVTT) when moving subtitles over them is on;
+// nil otherwise, also when they cannot be read: the subtitle is then served
+// as it is.
+func (a *API) pictureText(ctx context.Context, fileID int64) []picturetext.Range {
+	if !subsettings.PictureText(a.subGetter(ctx)) {
+		return nil
+	}
+	ranges, ok, err := picworker.Ranges(ctx, a.rd, fileID)
+	if err != nil {
+		if ctx.Err() == nil {
+			a.log.Warn("reading picture text failed", "file", fileID, "err", err)
+		}
+		return nil
+	}
+	if !ok {
+		return nil
+	}
+	return ranges
 }
 
 // externalTracks are the external subtitle tracks on offer for a file.
