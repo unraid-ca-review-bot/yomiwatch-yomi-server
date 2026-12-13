@@ -22,13 +22,19 @@ const (
 	FrameH = 160
 )
 
+// ffmpegArgs maps the first real video stream (0:V skips cover art). With
+// -fps_mode passthrough, ffmpeg does not pad the start with copies of the
+// first frame when the video starts after the other streams: frame i is at
+// the video's own start + i*StepMs.
 func ffmpegArgs(path string) []string {
-	return []string{"-v", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-an", "-sn",
-		"-vf", fmt.Sprintf("fps=2,crop=iw:ih*0.3:0:ih*0.7,scale=%d:%d,format=gray", FrameW, FrameH), "-f", "rawvideo", "-"}
+	return []string{"-v", "error", "-nostdin", "-i", path, "-map", "0:V:0", "-an", "-sn",
+		"-vf", fmt.Sprintf("fps=2,crop=iw:ih*0.3:0:ih*0.7,scale=%d:%d,format=gray", FrameW, FrameH),
+		"-fps_mode", "passthrough", "-f", "rawvideo", "-"}
 }
 
 // Analyse decodes the bottom 30% of the video at two frames a second, at the
-// lowest priority, and returns the ranges where text is burned into it.
+// lowest priority, and returns the ranges where text is burned into it, in
+// ms from the video stream's own start.
 func Analyse(ctx context.Context, ffmpeg, path string, durationS float64, p Params) ([]Range, error) {
 	cmd := exec.CommandContext(ctx, ffmpeg, ffmpegArgs(path)...)
 	cmd.WaitDelay = 2 * time.Second
