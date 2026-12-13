@@ -48,7 +48,9 @@ function fakePlayback(durationS: number, dec: Decision | null = null, startSkip:
       pos = startSkip ? (startSkip.endS ?? durationS) : at;
       setState({ kind: "playing" });
     }),
-    togglePause: vi.fn(() => setState({ kind: state().kind === "playing" ? "paused" : "playing" })),
+    togglePause: vi.fn(() => {
+      setState({ kind: state().kind === "playing" ? "paused" : "playing" });
+    }),
     changeTracks: vi.fn(async () => {}),
     seekTo: vi.fn(async () => {}),
     stop: vi.fn(async () => {}),

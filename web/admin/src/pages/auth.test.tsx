@@ -40,12 +40,12 @@ function signedInRoutes(): Record<string, (body: unknown) => Reply> {
 }
 
 // The full-page navigations to the web app (jsdom cannot navigate).
-let assign: ReturnType<typeof vi.fn>;
+let assign: ReturnType<typeof vi.fn<(url: string) => void>>;
 
 beforeEach(() => {
   calls = [];
   routes = signedInRoutes();
-  assign = vi.fn();
+  assign = vi.fn<(url: string) => void>();
   vi.spyOn(nav, "assign").mockImplementation(assign);
   // The router scrolls after navigating; jsdom does not implement it.
   vi.stubGlobal("scrollTo", () => {});

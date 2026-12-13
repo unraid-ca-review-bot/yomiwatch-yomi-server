@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { transformWithEsbuild } from "vite";
+import { transformWithOxc } from "vite";
 import type * as PairingCode from "@yomiwatch/sdk/pairing/code";
 import type * as Qr from "@yomiwatch/sdk/qr";
 
@@ -18,7 +18,7 @@ import type * as Qr from "@yomiwatch/sdk/qr";
  */
 async function loadSdk<T>(name: string): Promise<T> {
   const file = createRequire(import.meta.url).resolve(`@yomiwatch/sdk/${name}`);
-  const { code } = await transformWithEsbuild(readFileSync(file, "utf8"), file, { loader: "ts", format: "esm" });
+  const { code } = await transformWithOxc(readFileSync(file, "utf8"), file, { lang: "ts" });
   return (await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`)) as T;
 }
 
