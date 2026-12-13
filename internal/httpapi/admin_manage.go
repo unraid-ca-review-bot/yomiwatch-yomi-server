@@ -1340,9 +1340,80 @@ func (a *API) deviceExists(w http.ResponseWriter, r *http.Request) (int64, bool)
 	return id, true
 }
 
-// listFailures: GET /admin/api/v1/devices/{id}/failures.
+// failureDeviceExists is deviceExists for the failure routes, which also
+// take a browser: its playback problems are reset here like a TV's.
+func (a *API) failureDeviceExists(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return 0, false
+	}
+	var one int
+	err := a.rd.QueryRowContext(r.Context(), `SELECT 1 FROM devices WHERE id = ? AND kind IN ('tv', 'browser')`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, apierr.CodeDeviceNotFound, "device not found")
+		return 0, false
+	}
+	if err != nil {
+		a.internal(w, err)
+		return 0, false
+	}
+	return id, true
+}
+
+// browserDeviceJSON is a browser with playback problems: Name is its
+// User-Agent, Username its user (null once removed).
+type browserDeviceJSON struct {
+	ID             int64      `json:"id"`
+	Name           string     `json:"name"`
+	Username       *string    `json:"username"`
+	LastSeen       time.Time  `json:"lastSeen"`
+	ActiveFailures int        `json:"activeFailures"`
+	LastFailedAt   *time.Time `json:"lastFailedAt"`
+}
+
+// listBrowserDevices: GET /admin/api/v1/browser-devices lists the browsers
+// with an active playback problem (they are not in GET /devices), most
+// recently seen first, so their problems can be reset.
+func (a *API) listBrowserDevices(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.rd.QueryContext(r.Context(), `SELECT d.id, d.name, u.username, d.last_seen,
+		(SELECT COUNT(*) FROM play_failures f WHERE f.device_id = d.id AND f.count >= ?) AS active,
+		(SELECT COALESCE(MAX(f.last_failed), 0) FROM play_failures f WHERE f.device_id = d.id)
+		FROM devices d LEFT JOIN users u ON u.id = d.user_id
+		WHERE d.kind = 'browser' AND active > 0 ORDER BY d.last_seen DESC, d.id`, failureThreshold)
+	if err != nil {
+		a.internal(w, err)
+		return
+	}
+	defer rows.Close()
+	out := []browserDeviceJSON{}
+	for rows.Next() {
+		var b browserDeviceJSON
+		var username sql.NullString
+		var seen, lastFailed int64
+		if err := rows.Scan(&b.ID, &b.Name, &username, &seen, &b.ActiveFailures, &lastFailed); err != nil {
+			a.internal(w, err)
+			return
+		}
+		if username.Valid {
+			b.Username = &username.String
+		}
+		b.LastSeen = time.Unix(seen, 0).UTC()
+		if lastFailed > 0 {
+			t := time.Unix(lastFailed, 0).UTC()
+			b.LastFailedAt = &t
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		a.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// listFailures: GET /admin/api/v1/devices/{id}/failures (a TV or a browser).
 func (a *API) listFailures(w http.ResponseWriter, r *http.Request) {
-	id, ok := a.deviceExists(w, r)
+	id, ok := a.failureDeviceExists(w, r)
 	if !ok {
 		return
 	}
@@ -1376,9 +1447,10 @@ func (a *API) listFailures(w http.ResponseWriter, r *http.Request) {
 }
 
 // clearFailures: DELETE /admin/api/v1/devices/{id}/failures clears all of
-// a device's failures; after that playback is as light as possible again.
+// a device's failures (a TV or a browser); after that playback is as light
+// as possible again.
 func (a *API) clearFailures(w http.ResponseWriter, r *http.Request) {
-	id, ok := a.deviceExists(w, r)
+	id, ok := a.failureDeviceExists(w, r)
 	if !ok {
 		return
 	}

@@ -5,10 +5,13 @@
 // or when it was last active, the number of active playback problems with
 // "Reset" (asks first; from the device's activeFailures) or "unknown" while
 // the list couldn't be refreshed, "Change" (name, household) and "Unpair" (asks first).
+// Below them the browsers with playback problems (only when there are any;
+// browsers are not paired, so they have no Change or Unpair), with Reset.
 // The list reloads after pairing, Change, Unpair and Reset.
 import { createSignal, For, onMount, Show } from "solid-js";
 import { api, toApiError, type ApiError } from "../api/client";
-import type { Device, DeviceCapabilities, Household, Profile } from "../api/types";
+import type { BrowserDevice, Device, DeviceCapabilities, Household, Profile } from "../api/types";
+import { browserName } from "../browserName";
 import Button from "../components/Button";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Icon from "../components/Icon";
@@ -44,7 +47,7 @@ export function capabilitiesSummary(c: DeviceCapabilities | null): string[] {
   return parts.length > 0 ? parts : [t("devices.capsUnknown")];
 }
 
-registerPrefetch("/devices", ["/devices", "/households", "/profiles"]);
+registerPrefetch("/devices", ["/devices", "/households", "/profiles", "/browser-devices"]);
 
 export default function Devices() {
   const status = useStatus();
@@ -60,7 +63,9 @@ export default function Devices() {
   const loadError = () => devicesError() ?? householdsError();
   const [editing, setEditing] = createSignal<Device>();
   const [confirmUnpair, setConfirmUnpair] = createSignal<Device>();
-  const [confirmReset, setConfirmReset] = createSignal<Device>();
+  const [browsers, setBrowsers] = createSignal<BrowserDevice[]>(cachedQuery<BrowserDevice[]>("/browser-devices") ?? []);
+  // A TV or a browser: Reset only needs its id and the name to show.
+  const [confirmReset, setConfirmReset] = createSignal<{ id: number; name: string }>();
   // Errors belong to the confirmation they happened in, not the next one.
   const [unpairFailed, setUnpairFailed] = createSignal(false);
   const [resetFailed, setResetFailed] = createSignal(false);
@@ -89,6 +94,13 @@ export default function Devices() {
       (e: unknown) => {
         if (n === seq) setHouseholdsError(toApiError(e));
       },
+    );
+    // Without the list the section just stays as it was.
+    fetchQuery<BrowserDevice[]>("/browser-devices").then(
+      (list) => {
+        if (n === seq) setBrowsers(list);
+      },
+      () => {},
     );
     fetchQuery<Profile[]>("/profiles").then(
       (list) => {
@@ -260,6 +272,48 @@ export default function Devices() {
           </Show>
         </Show>
       </section>
+
+      <Show when={browsers().length > 0}>
+        <section class="ov-section" aria-labelledby="devices-browsers">
+          <h2 id="devices-browsers">{t("devices.browsersTitle")}</h2>
+          <p class="section-intro">{t("devices.browsersIntro")}</p>
+          <ul class="card-list device-list" aria-label={t("devices.browsersTitle")}>
+            <For each={browsers()}>
+              {(b) => (
+                <li class="row device-row">
+                  <Icon name="browser" class="device-icon" />
+                  <span class="row-main">
+                    <span class="row-title" title={b.name}>
+                      {browserName(b.name)}
+                    </span>
+                    <Meta
+                      class="row-sub"
+                      parts={[b.username ?? t("devices.browserUserRemoved"), t("devices.lastActive", { time: relativeTime(b.lastSeen, serverNow()) })]}
+                    />
+                  </span>
+                  <span class="device-state">
+                    <span class="device-problems">
+                      <Icon name="alert" size={16} />
+                      <span>{t("devices.problems", { count: b.activeFailures })}</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t("devices.resetNamed", { name: browserName(b.name) })}
+                        onClick={() => {
+                          setResetFailed(false);
+                          setConfirmReset({ id: b.id, name: browserName(b.name) });
+                        }}
+                      >
+                        {t("devices.reset")}
+                      </Button>
+                    </span>
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </section>
+      </Show>
 
       <Show when={editing()} keyed>
         {(d) => (

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,8 +106,6 @@ func TestAdminDeviceRoutesSkipBrowsers(t *testing.T) {
 		{"PUT", "/devices/" + itoa(dev), map[string]any{"lockedProfileId": nil}},
 		{"PUT", "/devices/" + itoa(dev), map[string]any{"name": "x"}},
 		{"DELETE", "/devices/" + itoa(dev), nil},
-		{"GET", "/devices/" + itoa(dev) + "/failures", nil},
-		{"DELETE", "/devices/" + itoa(dev) + "/failures", nil},
 	} {
 		w := e.adminDo(r.method, r.path, r.body)
 		if r.method == "DELETE" && r.path == "/devices/"+itoa(dev) {
@@ -372,4 +371,58 @@ func TestDevicesShowWhoPaired(t *testing.T) {
 	if len(ds) != 1 || ds[0].PairedBy == nil || ds[0].PairedBy.UserID != u.ID || ds[0].PairedBy.Username != nil {
 		t.Fatalf("devices = %+v, want paired by a removed user", ds)
 	}
+}
+
+// A browser's playback problems are listed (only a browser with an active
+// one) and reset by the administrator, like a TV's.
+func TestAdminBrowserFailures(t *testing.T) {
+	e := newEnv(t)
+	hh := e.household("Home")
+	u := e.newUser("anna", hh, e.profileIn("Anna", hh), false)
+	dev, _ := e.browserDeviceID(u.ID, "anna")
+	quiet, _ := e.browserDeviceID(u.ID, "anna") // signed in again: a second browser
+	e.pairIn("TV", hh)
+	for _, f := range []struct {
+		dev   int64
+		sig   string
+		count int
+	}{
+		{dev, "hevc-main10-hdr10", failureThreshold},
+		{dev, "audio-aac", failureThreshold},
+		{quiet, "video-hevc", failureThreshold - 1}, // not active
+	} {
+		if _, err := e.db.Exec(`INSERT INTO play_failures(device_id, signature, count, last_failed) VALUES(?, ?, ?, 1800000000)`,
+			f.dev, f.sig, f.count); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type browser struct {
+		ID             int64      `json:"id"`
+		Name           string     `json:"name"`
+		Username       *string    `json:"username"`
+		LastSeen       time.Time  `json:"lastSeen"`
+		ActiveFailures int        `json:"activeFailures"`
+		LastFailedAt   *time.Time `json:"lastFailedAt"`
+	}
+	w := e.adminDo("GET", "/browser-devices", nil)
+	wantStatus(t, w, http.StatusOK)
+	bs := decodeBody[[]browser](t, w)
+	if len(bs) != 1 || bs[0].ID != dev || bs[0].ActiveFailures != 2 || bs[0].Username == nil || *bs[0].Username != "anna" ||
+		bs[0].LastFailedAt == nil || !bs[0].LastFailedAt.Equal(time.Unix(1800000000, 0)) {
+		t.Fatalf("browsers = %s", w.Body)
+	}
+	path := "/devices/" + itoa(dev) + "/failures"
+	w = e.adminDo("GET", path, nil)
+	wantStatus(t, w, http.StatusOK)
+	if !strings.Contains(w.Body.String(), "hevc-main10-hdr10") {
+		t.Fatalf("failures = %s", w.Body)
+	}
+	wantStatus(t, e.adminDo("DELETE", path, nil), http.StatusNoContent)
+	w = e.adminDo("GET", "/browser-devices", nil)
+	wantStatus(t, w, http.StatusOK)
+	if strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatalf("after the reset = %s", w.Body)
+	}
+	// Only for the administrator.
+	wantStatus(t, e.do(e.h, "GET", "/admin/api/v1/browser-devices", nil), http.StatusUnauthorized)
 }

@@ -223,6 +223,43 @@ describe("Devices", () => {
     expect(calls.filter((c) => /^GET \/devices\/\d+\/failures/.test(c))).toEqual([]);
   });
 
+  it("lists browsers with playback problems and resets them", async () => {
+    let browsers = [
+      {
+        id: 21,
+        name: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+        username: "jesse",
+        lastSeen: new Date(Date.now() - 3600_000).toISOString(),
+        activeFailures: 2,
+        lastFailedAt: "2026-12-10T00:39:15Z",
+      },
+    ];
+    routes["GET /browser-devices"] = () => [200, browsers];
+    routes["DELETE /devices/21/failures"] = () => {
+      browsers = [];
+      return [204];
+    };
+    start();
+    const list = await screen.findByRole("list", { name: "Browsers with playback problems" });
+    const item = within(list).getByText("Chrome on Mac").closest("li")!;
+    expect(within(item).getByText("jesse")).toBeTruthy();
+    expect(within(item).getByText("2 playback problems")).toBeTruthy();
+    fireEvent.click(within(item).getByRole("button", { name: "Reset playback problems of Chrome on Mac" }));
+    const confirm = await screen.findByRole("dialog", { name: "Reset playback problems?" });
+    expect(within(confirm).getByText(/^Chrome on Mac has had trouble/)).toBeTruthy();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(calls).toContain("DELETE /devices/21/failures"));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Browsers with playback problems" })).toBeNull());
+  });
+
+  it("shows no browser section without browsers with problems", async () => {
+    routes["GET /browser-devices"] = () => [200, []];
+    start();
+    await row("Attic");
+    await waitFor(() => expect(calls).toContain("GET /browser-devices"));
+    expect(screen.queryByRole("heading", { name: "Browsers with playback problems" })).toBeNull();
+  });
+
   it("keeps the list and offers a retry when a reload fails", async () => {
     start();
     fireEvent.click(within(await row("Attic")).getByRole("button", { name: "Unpair Attic" }));

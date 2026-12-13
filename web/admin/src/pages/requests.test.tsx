@@ -36,6 +36,7 @@ const answers: Record<string, unknown> = {
   "GET /devices": [
     { id: 7, name: "Living room", householdId: 1, createdAt: "2026-01-02T10:00:00Z", lastSeen: "2026-01-02T10:00:00Z", capabilities: null, activeFailures: 0, lastFailedAt: null },
   ],
+  "GET /browser-devices": [],
   "GET /users": { users: [] },
   "GET /invitations": { invitations: [] },
   "GET /subtitles/providers": [],
@@ -90,7 +91,7 @@ const pages: [string, string, string[]][] = [
   ["Overview", "/", ["GET /events?limit=20", "GET /libraries"]],
   ["Libraries", "/libraries", ["GET /libraries"]],
   ["Profiles", "/profiles", ["GET /households", "GET /profiles", "GET /rating-systems"]],
-  ["Devices", "/devices", ["GET /devices", "GET /households", "GET /profiles"]],
+  ["Devices", "/devices", ["GET /browser-devices", "GET /devices", "GET /households", "GET /profiles"]],
   ["Settings: General", "/settings/general", ["GET /internet", "GET /rating-systems"]],
   ["Settings: Metadata", "/settings/metadata", ["GET /providers"]],
   ["Settings: Subtitles", "/settings/subtitles", ["GET /subtitles/providers", "GET /subtitles/status"]],
@@ -130,10 +131,10 @@ describe("requests per page load", () => {
     gates["GET /session"] = new Promise((r) => (release = r));
     start("/devices");
     await waitFor(() => expect(calls).toContain("GET /households"));
-    expect(calls).toEqual(["GET /devices", "GET /households", "GET /profiles", "GET /session"]);
+    expect(calls).toEqual(["GET /devices", "GET /households", "GET /profiles", "GET /browser-devices", "GET /session"]);
     release();
     expect(await screen.findByText("Living room")).toBeTruthy();
-    expect(await settled()).toEqual([...base, "GET /devices", "GET /households", "GET /profiles"].sort());
+    expect(await settled()).toEqual([...base, "GET /browser-devices", "GET /devices", "GET /households", "GET /profiles"].sort());
   });
 
   it("keeps loading, not showing sign-in, while a prefetch is refused before GET /session answers", async () => {

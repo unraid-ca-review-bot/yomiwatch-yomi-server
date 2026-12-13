@@ -254,6 +254,18 @@ export interface DeviceCapabilities {
 }
 
 /** GET /devices entry; PUT /devices/{id}. */
+/** GET /browser-devices: a browser with active playback problems (browsers are not in GET /devices). */
+export interface BrowserDevice {
+  id: number;
+  /** The User-Agent it signed in with. */
+  name: string;
+  /** Its user; null once removed. */
+  username: string | null;
+  lastSeen: string;
+  activeFailures: number;
+  lastFailedAt: string | null;
+}
+
 export interface Device {
   id: number;
   name: string;

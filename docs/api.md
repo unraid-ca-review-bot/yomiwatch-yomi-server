@@ -298,7 +298,8 @@ Anything else is `400 invalid_track_index`.
   If the retry works, the step is remembered for that device. A timeout does not trigger a retry.
 - **Reports to `/failed`** are counted per device and per signature (e.g. `hevc-main10-hdr10`,
   `audio-dts`). From two reports in different sessions on, the server picks a heavier step. An
-  administrator clears them with `DELETE /devices/{id}/failures`.
+  administrator clears them with `DELETE /devices/{id}/failures`, also for a browser (listed with
+  `GET /browser-devices`).
 
 ### Images
 
@@ -467,8 +468,9 @@ Base path `/admin/api/v1`.
 | `POST /devices/claim` | `{code, householdId?, lockedProfileId?}` | `{source: "local"\|"connect"}` | `household_required`, `household_not_found`, `profile_not_found`, `pairing_code_unknown`, `pairing_code_expired`, `pairing_code_used`, `tv_app_too_old`, `connect_not_registered`, `connect_no_address`, `connect_unreachable`, `rate_limited` |
 | `PUT /devices/{id}` | `{name?, householdId?, lockedProfileId?}` | the device | `device_not_found`, `invalid_device_name`, `household_not_found`, `profile_not_found`, `device_locked_to_profile` |
 | `DELETE /devices/{id}` | | `204` | |
-| `GET /devices/{id}/failures` | | `[{signature, count, lastFailedAt, active}]` | `device_not_found` |
-| `DELETE /devices/{id}/failures` | | `204` | `device_not_found` |
+| `GET /browser-devices` | | `[{id, name, username, lastSeen, activeFailures, lastFailedAt}]`, browsers with an active failure only, most recently seen first; `name` is the User-Agent | |
+| `GET /devices/{id}/failures` | | `[{signature, count, lastFailedAt, active}]`; a TV or a browser | `device_not_found` |
+| `DELETE /devices/{id}/failures` | | `204`; a TV or a browser | `device_not_found` |
 
 - **`householdId`** is required as soon as there is more than one household
   (`400 household_required`).
