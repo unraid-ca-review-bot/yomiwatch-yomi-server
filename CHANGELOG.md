@@ -16,6 +16,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Bug Fixes
 
+- **Fixed recaps found in the middle of an episode.** The audio analysis took music that also plays in an earlier episode for a recap, even minutes into an episode; a recap now has to start in the first 15 seconds and then runs from the start. After updating, Yomi analyses the seasons with such a recap again.
 - **Fixed episodes in the browser playing the recap after "Recap skipped".** When an episode started with a recap, the web player showed "Recap skipped" while it was still loading and then played the recap anyway; the episode now starts right after the recap, and "Recap skipped" shows once it plays.
 
 ## [0.10.0] - 2026-12-12

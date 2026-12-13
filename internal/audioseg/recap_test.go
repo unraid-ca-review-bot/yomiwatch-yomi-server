@@ -275,7 +275,7 @@ func storedIntro(r *rand.Rand) []Episode {
 }
 
 // Scattered short clips (reused score music) far from the recap are left
-// out: the recap is the dense cluster.
+// out: the recap is the first cluster.
 func TestRecapDenseClusterOnly(t *testing.T) {
 	r := rand.New(rand.NewSource(58))
 	eps := storedIntro(r)
@@ -306,4 +306,34 @@ func TestRecapTooShortDropped(t *testing.T) {
 	if rc := recapOfFile(t, Analyse(eps, nil), 2); rc != nil {
 		t.Fatalf("recap %+v shorter than %v s, want none", rc, recapMinS)
 	}
+}
+
+// A recap starts at the start of the episode: clips that begin within
+// recapLeadS count from 0.
+func TestRecapLateLeadCountsFromStart(t *testing.T) {
+	r := rand.New(rand.NewSource(61))
+	eps := storedIntro(r)
+	previously(r, eps[1], 14, eps[0])
+	wantRecap(t, recapOfFile(t, Analyse(eps, nil), 2), 0, 59, true)
+}
+
+// Clips that begin later than recapLeadS are no recap, even when they are
+// the only ones (reused score music in the middle of the episode).
+func TestRecapStartingLateIsNoRecap(t *testing.T) {
+	r := rand.New(rand.NewSource(62))
+	eps := storedIntro(r)
+	previously(r, eps[1], 100, eps[0])
+	if rc := recapOfFile(t, Analyse(eps, nil), 2); rc != nil {
+		t.Fatalf("recap %+v starting at 100 s, want none", rc)
+	}
+}
+
+// A late cluster with more clip seconds does not win over the recap at the
+// start.
+func TestRecapAtStartWinsOverLaterCluster(t *testing.T) {
+	r := rand.New(rand.NewSource(63))
+	eps := storedIntro(r)
+	copyClip(r, eps[1], 0, eps[0], 600, 20)
+	previously(r, eps[1], 100, eps[0])
+	wantRecap(t, recapOfFile(t, Analyse(eps, nil), 2), 0, 20, true)
 }

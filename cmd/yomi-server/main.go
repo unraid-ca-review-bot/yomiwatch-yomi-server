@@ -459,6 +459,9 @@ func run(cfg config.Config, log *slog.Logger) error {
 		// The sync follows a staircase of small jumps (ad breaks): sidecars
 		// marked out of sync before are checked again.
 		{Name: "subsync_staircase", Run: func(ctx context.Context) error { return subs.RecheckOutOfSync(ctx, database) }},
+		// A recap from the audio now opens the episode (within 15 s, counted
+		// from 0): seasons with a later one are analysed again.
+		{Name: "audio_recap_lead", Run: func(ctx context.Context) error { return segworker.RedoLateAudioRecaps(ctx, database) }},
 	}
 	bg.Go(func() {
 		if dbCreated {

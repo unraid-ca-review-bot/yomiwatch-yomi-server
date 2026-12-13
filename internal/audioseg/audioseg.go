@@ -47,12 +47,13 @@ const (
 	// are repeated material (theme, sting, bumper) and dropped. Reused
 	// score music gives scattered short clips: the clips form clusters
 	// (more than clusterGapS between clips ends one), and the recap is the
-	// cluster with the most clip seconds; outside recapMinS-recapMaxS
-	// there is no recap at all.
+	// first cluster, when it starts within recapLeadS (then it counts from
+	// 0): a recap opens the episode. Outside recapMinS-recapMaxS there is
+	// no recap at all.
 	recapPartners = 2
 	recapClipMinS = 3   // shorter matches are no clip
 	clusterGapS   = 20  // a longer gap between clips ends a cluster
-	voiceOverS    = 10  // a cluster whose first clip starts this close to 0 starts at 0
+	recapLeadS    = 15  // the recap's first clip starts this close to 0; the recap then starts at 0
 	recapCoverage = 0.5 // share of the recap the clips must cover for a certain recap
 	recapMinS     = 15  // a shorter recap is none
 	recapMaxS     = 300 // a longer recap is none
@@ -206,13 +207,13 @@ func recapOf(ep Episode, intro *Span, known bool, partners []earlier) (segments.
 	if len(spans) == 0 {
 		return segments.Segment{}, false
 	}
-	c := densest(merged(spans))
-	start, end, covered := c[0].StartS, c[len(c)-1].EndS, 0.0
+	c := firstCluster(merged(spans))
+	if c[0].StartS > recapLeadS {
+		return segments.Segment{}, false
+	}
+	start, end, covered := 0.0, c[len(c)-1].EndS, 0.0
 	for _, s := range c {
 		covered += s.EndS - s.StartS
-	}
-	if start <= voiceOverS {
-		start = 0
 	}
 	if end-start < recapMinS || end-start > recapMaxS {
 		return segments.Segment{}, false
@@ -224,23 +225,14 @@ func recapOf(ep Episode, intro *Span, known bool, partners []earlier) (segments.
 	}, true
 }
 
-// densest splits clips (merged, not empty) into clusters where a gap of
-// more than clusterGapS lies between clips, and gives the cluster with the
-// most clip seconds (the first on a tie).
-func densest(clips []Span) []Span {
-	var best []Span
-	bestS := -1.0
-	for i := 0; i < len(clips); {
-		j, sum := i, 0.0
-		for ; j < len(clips) && (j == i || clips[j].StartS-clips[j-1].EndS <= clusterGapS); j++ {
-			sum += clips[j].EndS - clips[j].StartS
-		}
-		if sum > bestS {
-			best, bestS = clips[i:j], sum
-		}
-		i = j
+// firstCluster gives the first clips (merged, not empty) up to a gap of
+// more than clusterGapS.
+func firstCluster(clips []Span) []Span {
+	n := 1
+	for n < len(clips) && clips[n].StartS-clips[n-1].EndS <= clusterGapS {
+		n++
 	}
-	return best
+	return clips[:n]
 }
 
 // repeated reports whether clip c is repeated material (a theme, a sting, a

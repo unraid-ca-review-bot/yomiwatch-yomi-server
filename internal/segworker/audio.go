@@ -457,3 +457,25 @@ func (w *Worker) audioCounts(ctx context.Context) (checked, total int, err error
 	err = w.rd.QueryRowContext(ctx, `SELECT COALESCE(SUM(l.file_id IS NOT NULL), 0), COUNT(*) `+audioFrom).Scan(&checked, &total)
 	return checked, total, err
 }
+
+// RedoLateAudioRecaps removes the audio recaps that do not start at 0 and
+// the audio lookups of their files, so their seasons are analysed again
+// (upgrade task "audio_recap_lead": a recap now starts within the first
+// 15 s and counts from 0).
+func RedoLateAudioRecaps(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	late := `SELECT file_id FROM segments WHERE source = 'audio' AND kind = 'recap' AND start_s > 0`
+	for _, q := range []string{
+		`DELETE FROM segment_lookups WHERE source = 'audio' AND file_id IN (` + late + `)`,
+		`DELETE FROM segments WHERE source = 'audio' AND kind = 'recap' AND start_s > 0`,
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

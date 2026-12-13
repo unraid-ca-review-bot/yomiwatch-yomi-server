@@ -613,3 +613,38 @@ func TestAudioEarlierSeasonFirst(t *testing.T) {
 		t.Fatalf("fingerprinted %v, want season 1 %v first (season 2 has %d, %d)", got, a.s1, a.s2, f)
 	}
 }
+
+// RedoLateAudioRecaps drops the audio recaps that do not start at 0 and the
+// audio lookups of their files, so their seasons are analysed again; other
+// files and sources stay.
+func TestRedoLateAudioRecaps(t *testing.T) {
+	e := newEnv(t)
+	_, season := e.series("Show", 1, 1)
+	_, late := e.episode(season, 1, 1, probeAudio, 1)
+	_, early := e.episode(season, 1, 2, probeAudio, 1)
+	for _, f := range []int64{late, early} {
+		e.exec(`INSERT INTO segment_lookups(file_id, source, checked_at, result) VALUES(?, 'audio', 1, 'found'), (?, 'chapters', 1, 'found')`, f, f)
+		e.exec(`INSERT INTO segments(file_id, source, kind, start_s, end_s, certain) VALUES(?, 'audio', 'intro', 300, 330, 1), (?, 'chapters', 'recap', 0, 60, 1)`, f, f)
+	}
+	e.exec(`INSERT INTO segments(file_id, source, kind, start_s, end_s, certain) VALUES(?, 'audio', 'recap', 104, 124, 0)`, late)
+	e.exec(`INSERT INTO segments(file_id, source, kind, start_s, end_s, certain) VALUES(?, 'audio', 'recap', 0, 50, 1)`, early)
+
+	if err := RedoLateAudioRecaps(e.ctx, e.db); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := e.lookup(late, segments.SourceAudio); r != "" {
+		t.Fatalf("late recap file: audio lookup %q, want none", r)
+	}
+	if got := e.segs(late, segments.SourceAudio); len(got) != 1 || got[0].kind != "intro" {
+		t.Fatalf("late recap file: audio segments %+v, want only the intro", got)
+	}
+	if r, _ := e.lookup(late, "chapters"); r != "found" {
+		t.Fatalf("late recap file: chapters lookup %q, want found", r)
+	}
+	if r, _ := e.lookup(early, segments.SourceAudio); r != "found" {
+		t.Fatalf("recap at 0: audio lookup %q, want found", r)
+	}
+	if got := e.segs(early, segments.SourceAudio); len(got) != 2 {
+		t.Fatalf("recap at 0: audio segments %+v, want both", got)
+	}
+}
