@@ -8,7 +8,7 @@ import type { Decision, Detail, Segment } from "@yomiwatch/sdk/api/types";
 import type { Playback, PlaybackApi, PlaybackState } from "@yomiwatch/sdk/player/session";
 import { errorText } from "../i18n";
 import { SessionContext, type WebSession } from "../state/session";
-import { HIDE_CONTROLS_MS, PlayerPage } from "./PlayerPage";
+import { HIDE_CONTROLS_MS, PlayerPage, isTopCue } from "./PlayerPage";
 
 afterEach(() => {
   cleanup();
@@ -789,9 +789,22 @@ describe("player", () => {
     expect(makePlayback).not.toHaveBeenCalled();
   });
 
+  describe("isTopCue", () => {
+    it("is top at or above the middle, or on a line counted from the top", () => {
+      expect(isTopCue({ line: 0, snapToLines: true })).toBe(true);
+      expect(isTopCue({ line: 3, snapToLines: true })).toBe(true);
+      expect(isTopCue({ line: -1, snapToLines: true })).toBe(false);
+      expect(isTopCue({ line: 0, snapToLines: false })).toBe(true);
+      expect(isTopCue({ line: 50, snapToLines: false })).toBe(true);
+      expect(isTopCue({ line: 51, snapToLines: false })).toBe(false);
+      expect(isTopCue({ line: 90, snapToLines: false })).toBe(false);
+      expect(isTopCue({ line: "auto", snapToLines: true })).toBe(false);
+    });
+  });
+
   describe("a cue at the top", () => {
     function fakeTracks() {
-      const track = Object.assign(new EventTarget(), { mode: "showing", activeCues: [] as { line: number | "auto" }[] });
+      const track = Object.assign(new EventTarget(), { mode: "showing", activeCues: [] as { line: number | "auto"; snapToLines: boolean }[] });
       const list = Object.assign(new EventTarget(), { 0: track, length: 1 });
       Object.defineProperty(HTMLMediaElement.prototype, "textTracks", { configurable: true, get: () => list });
       return track;
@@ -800,16 +813,35 @@ describe("player", () => {
       delete (HTMLMediaElement.prototype as { textTracks?: unknown }).textTracks;
     });
 
-    it("turns off the lift of the cues while an active cue has a line, and back on for auto", async () => {
+    it("turns off the lift of the cues while an active cue is at the top, and back on for auto", async () => {
       const track = fakeTracks();
       const { makePlayback } = mount("/watch/5?t=0", { 5: episode(5) });
       await waitFor(() => expect(makePlayback).toHaveBeenCalled());
       const player = makePlayback.mock.calls[0][0].parentElement!;
       expect(player.classList.contains("pl-cue-top")).toBe(false);
-      track.activeCues = [{ line: 0 }];
+      track.activeCues = [{ line: 0, snapToLines: true }];
       track.dispatchEvent(new Event("cuechange"));
       await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(true));
-      track.activeCues = [{ line: "auto" }];
+      track.activeCues = [{ line: "auto", snapToLines: true }];
+      track.dispatchEvent(new Event("cuechange"));
+      await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(false));
+    });
+
+    it("keeps the lift for a cue placed low in the picture", async () => {
+      const track = fakeTracks();
+      const { makePlayback } = mount("/watch/5?t=0", { 5: episode(5) });
+      await waitFor(() => expect(makePlayback).toHaveBeenCalled());
+      const player = makePlayback.mock.calls[0][0].parentElement!;
+      track.activeCues = [{ line: 0, snapToLines: true }];
+      track.dispatchEvent(new Event("cuechange"));
+      await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(true));
+      track.activeCues = [{ line: 90, snapToLines: false }];
+      track.dispatchEvent(new Event("cuechange"));
+      await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(false));
+      track.activeCues = [{ line: 0, snapToLines: true }];
+      track.dispatchEvent(new Event("cuechange"));
+      await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(true));
+      track.activeCues = [{ line: -1, snapToLines: true }];
       track.dispatchEvent(new Event("cuechange"));
       await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(false));
     });
@@ -819,7 +851,7 @@ describe("player", () => {
       const { makePlayback } = mount("/watch/5?t=0", { 5: episode(5) });
       await waitFor(() => expect(makePlayback).toHaveBeenCalled());
       const player = makePlayback.mock.calls[0][0].parentElement!;
-      track.activeCues = [{ line: 0 }];
+      track.activeCues = [{ line: 0, snapToLines: true }];
       track.dispatchEvent(new Event("cuechange"));
       await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(true));
       track.mode = "disabled";

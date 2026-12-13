@@ -69,9 +69,11 @@
   transform: translateY(-120px);
 }
 
-/* A cue at the top (line:0) stays where it is: lifted it would leave the screen. */
-.pl.pl-cue-top .pl-video::-webkit-media-text-track-container {
-  transform: none;
+/* A cue at the top (line:0) is not lifted: it would leave the screen. While the
+   controls show, it moves down under the top bar (.pl-ui's top padding, the
+   44px back button and 8px room); idle, it stays at the top. */
+.pl:not(.pl-idle).pl-cue-top .pl-video::-webkit-media-text-track-container {
+  transform: translateY(calc(max(24px, env(safe-area-inset-top)) + 52px));
 }
 
 /* Over the picture, under the controls: takes the clicks on the picture. */
@@ -724,8 +726,8 @@
     transform: translateY(-80px);
   }
 
-  .pl.pl-cue-top .pl-video::-webkit-media-text-track-container {
-    transform: none;
+  .pl:not(.pl-idle).pl-cue-top .pl-video::-webkit-media-text-track-container {
+    transform: translateY(calc(max(16px, env(safe-area-inset-top)) + 52px));
   }
 
   .pl-ui {

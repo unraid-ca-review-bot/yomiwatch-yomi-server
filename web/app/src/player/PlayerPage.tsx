@@ -63,6 +63,11 @@ function useLeave(fallback: () => string): () => void {
   };
 }
 
+/** A cue at or above the middle of the picture (the server's line:0 over text in the picture): not lifted with the controls. */
+export function isTopCue(cue: Pick<VTTCue, "line" | "snapToLines">): boolean {
+  return typeof cue.line === "number" && (cue.snapToLines ? cue.line >= 0 : cue.line <= 50);
+}
+
 export function PlayerPage(props: PlayerPageProps): JSX.Element {
   const params = useParams<{ id: string }>();
   const leave = useLeave(() => `/title/${params.id}`);
@@ -141,7 +146,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
           const track = tracks[i];
           if (track.mode !== "showing" || !track.activeCues) continue;
           for (let j = 0; j < track.activeCues.length; j++) {
-            if ((track.activeCues[j] as VTTCue).line !== "auto") top = true;
+            if (isTopCue(track.activeCues[j] as VTTCue)) top = true;
           }
         }
         setCueTop(top);
