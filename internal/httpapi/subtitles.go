@@ -318,16 +318,19 @@ func (a *API) subtitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	// Always revalidate: whether cues are moved to the top changes without
+	// the cached file changing (the switch, ranges found later).
+	w.Header().Set("Cache-Control", "no-cache")
 	if ranges := a.pictureText(r.Context(), fileID); len(ranges) > 0 {
-		if b, err := io.ReadAll(vtt); err == nil {
-			if marked := picturetext.MarkTop(b, ranges); !bytes.Equal(marked, b) {
-				// No Last-Modified: the changed body must not share a
-				// validator with the unchanged one (the switch can turn,
-				// the ranges can come later), so no client ever gets a
-				// 304 for a copy of the other.
-				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(marked))
-				return
-			}
+		if b, err := io.ReadAll(vtt); err != nil {
+			a.log.Warn("reading subtitle for picture text failed", "file", fileID, "track", index, "err", err)
+		} else if marked := picturetext.MarkTop(b, ranges); !bytes.Equal(marked, b) {
+			// No Last-Modified: the changed body must not share a
+			// validator with the unchanged one (the switch can turn,
+			// the ranges can come later), so no client ever gets a
+			// 304 for a copy of the other.
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(marked))
+			return
 		}
 		if _, err := vtt.Seek(0, io.SeekStart); err != nil {
 			a.internal(w, err)

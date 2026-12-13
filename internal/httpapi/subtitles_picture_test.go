@@ -47,6 +47,9 @@ func TestSubtitleTopWhenPictureText(t *testing.T) {
 	// The changed body has no validator it shares with the unchanged one:
 	// a copy cached before (or after) the switch changed is never
 	// confirmed as current.
+	if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Fatalf("Cache-Control = %q", cc)
+	}
 	if lm := w.Header().Get("Last-Modified"); lm != "" {
 		t.Fatalf("Last-Modified = %q", lm)
 	}
@@ -72,11 +75,26 @@ func TestSubtitleUnchangedWhenOff(t *testing.T) {
 	if w.Header().Get("Last-Modified") == "" {
 		t.Fatal("unchanged body lost its Last-Modified")
 	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Fatalf("Cache-Control = %q", cc)
+	}
 }
 
 func TestStaleRangesNotUsed(t *testing.T) {
 	e, fileID, url := pictureTextEnv(t)
 	if _, err := e.db.Exec(`UPDATE files SET size = 200 WHERE id = ?`, fileID); err != nil {
+		t.Fatal(err)
+	}
+	w := e.do(e.h, "GET", url, nil)
+	wantStatus(t, w, 200)
+	if w.Body.String() != pictureTextVTT {
+		t.Fatalf("body = %q", w.Body)
+	}
+}
+
+func TestBrokenPictureTextServedUnchanged(t *testing.T) {
+	e, fileID, url := pictureTextEnv(t)
+	if _, err := e.db.Exec(`UPDATE picture_text SET ranges = 'not json' WHERE file_id = ?`, fileID); err != nil {
 		t.Fatal(err)
 	}
 	w := e.do(e.h, "GET", url, nil)
