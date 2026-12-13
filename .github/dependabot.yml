@@ -23,3 +23,6 @@ updates:
       # The types follow the Node version we run (24), not the newest one.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Solid 2 is a migration of its own (vite-plugin-solid needs Solid 1).
+      - dependency-name: "solid-js"
+        update-types: ["version-update:semver-major"]
