@@ -35,9 +35,7 @@ describe("Segments", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Segments" })).toBeTruthy();
     expect(names()).toEqual(["Chapters in the file", "TheIntroDB", "Audio analysis"]);
     expect(screen.getAllByRole("switch").length).toBe(3);
-    const link = screen.getByRole("link", { name: "TheIntroDB (theintrodb.org)" }) as HTMLAnchorElement;
-    expect(link.href).toBe("https://theintrodb.org/");
-    expect(screen.getByText(/Segment timestamps from/)).toBeTruthy();
+    expect(screen.queryByText(/Segment timestamps from/)).toBeNull();
   });
 
   it("saves the order and the switches", async () => {

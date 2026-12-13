@@ -172,10 +172,6 @@ export default function Segments() {
               <Show when={stoppedText()}>{(txt) => <p class="settings-note">{txt()}</p>}</Show>
             </section>
           </Show>
-
-          <p class="settings-note">
-            {t("segments.credit")} <a href="https://theintrodb.org" target="_blank" rel="noreferrer">TheIntroDB (theintrodb.org)</a>
-          </p>
         </>
       )}
     </SettingsPage>
