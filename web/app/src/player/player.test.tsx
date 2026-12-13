@@ -789,6 +789,32 @@ describe("player", () => {
     expect(makePlayback).not.toHaveBeenCalled();
   });
 
+  describe("a cue at the top", () => {
+    function fakeTracks() {
+      const track = Object.assign(new EventTarget(), { mode: "showing", activeCues: [] as { line: number | "auto" }[] });
+      const list = Object.assign(new EventTarget(), { 0: track, length: 1 });
+      Object.defineProperty(HTMLMediaElement.prototype, "textTracks", { configurable: true, get: () => list });
+      return track;
+    }
+    afterEach(() => {
+      delete (HTMLMediaElement.prototype as { textTracks?: unknown }).textTracks;
+    });
+
+    it("turns off the lift of the cues while an active cue has a line, and back on for auto", async () => {
+      const track = fakeTracks();
+      const { makePlayback } = mount("/watch/5?t=0", { 5: episode(5) });
+      await waitFor(() => expect(makePlayback).toHaveBeenCalled());
+      const player = makePlayback.mock.calls[0][0].parentElement!;
+      expect(player.classList.contains("pl-cue-top")).toBe(false);
+      track.activeCues = [{ line: 0 }];
+      track.dispatchEvent(new Event("cuechange"));
+      await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(true));
+      track.activeCues = [{ line: "auto" }];
+      track.dispatchEvent(new Event("cuechange"));
+      await waitFor(() => expect(player.classList.contains("pl-cue-top")).toBe(false));
+    });
+  });
+
   it("stops the playback when leaving", async () => {
     const user = userEvent.setup();
     const { playbacks } = mount("/watch/5?t=0", { 5: episode(5) });

@@ -129,6 +129,45 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
   const playback = props.makePlayback(video, { ...tv, item: loadItem }, profileId);
   const kind = () => playback.state().kind;
 
+  // A cue the server put at the top (line:0, over text in the picture) must not be lifted with the controls.
+  const [cueTop, setCueTop] = createSignal(false);
+  {
+    const tracks = video.textTracks as TextTrackList | undefined;
+    if (tracks && typeof tracks.addEventListener === "function") {
+      const watched = new Set<TextTrack>();
+      const refresh = () => {
+        let top = false;
+        for (let i = 0; i < tracks.length && !top; i++) {
+          const track = tracks[i];
+          if (track.mode === "disabled" || !track.activeCues) continue;
+          for (let j = 0; j < track.activeCues.length; j++) {
+            if ((track.activeCues[j] as VTTCue).line !== "auto") top = true;
+          }
+        }
+        setCueTop(top);
+      };
+      const watch = () => {
+        for (let i = 0; i < tracks.length; i++) {
+          if (watched.has(tracks[i])) continue;
+          watched.add(tracks[i]);
+          tracks[i].addEventListener("cuechange", refresh);
+        }
+        refresh();
+      };
+      tracks.addEventListener("addtrack", watch);
+      tracks.addEventListener("removetrack", refresh);
+      tracks.addEventListener("change", refresh); // subtitles switched off
+      watch();
+      onCleanup(() => {
+        tracks.removeEventListener("addtrack", watch);
+        tracks.removeEventListener("removetrack", refresh);
+        tracks.removeEventListener("change", refresh);
+        for (const track of watched) track.removeEventListener("cuechange", refresh);
+        watched.clear();
+      });
+    }
+  }
+
   let stopped = false;
   function stopOnce(): void {
     if (stopped) return;
@@ -514,7 +553,7 @@ function Player(props: { itemId: number; makePlayback: NonNullable<PlayerPagePro
     <div
       ref={root}
       class="pl"
-      classList={{ "pl-idle": !visible() }}
+      classList={{ "pl-idle": !visible(), "pl-cue-top": cueTop() }}
       data-testid="player"
       onPointerMove={showControls}
       onPointerDown={showControls}

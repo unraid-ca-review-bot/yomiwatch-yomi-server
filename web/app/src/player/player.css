@@ -69,6 +69,11 @@
   transform: translateY(-120px);
 }
 
+/* A cue at the top (line:0) stays where it is: lifted it would leave the screen. */
+.pl.pl-cue-top .pl-video::-webkit-media-text-track-container {
+  transform: none;
+}
+
 /* Over the picture, under the controls: takes the clicks on the picture. */
 .pl-picture {
   position: absolute;
@@ -717,6 +722,10 @@
 @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
   .pl:not(.pl-idle) .pl-video::-webkit-media-text-track-container {
     transform: translateY(-80px);
+  }
+
+  .pl.pl-cue-top .pl-video::-webkit-media-text-track-container {
+    transform: none;
   }
 
   .pl-ui {
