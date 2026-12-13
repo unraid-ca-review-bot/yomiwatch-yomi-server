@@ -34,7 +34,7 @@ describe("Segments", () => {
     await screen.findByText("TheIntroDB");
     expect(screen.getByRole("heading", { level: 1, name: "Segments" })).toBeTruthy();
     expect(names()).toEqual(["Chapters in the file", "TheIntroDB", "Audio analysis"]);
-    expect(screen.getAllByRole("switch").length).toBe(3);
+    expect(screen.getAllByRole("switch").length).toBe(5); // two kinds, three sources
     expect(screen.queryByText(/Segment timestamps from/)).toBeNull();
   });
 
@@ -42,11 +42,47 @@ describe("Segments", () => {
     open("settings/segments");
     await screen.findByText("TheIntroDB");
     fireEvent.click(screen.getByRole("button", { name: "Move TheIntroDB up" }));
-    fireEvent.click(screen.getAllByRole("switch")[1]);
+    fireEvent.click(screen.getAllByRole("switch")[3]);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(srv.calls).toContain("PUT /segments/sources"));
     expect(srv.bodies["PUT /segments/sources"]).toEqual({ order: ["theintrodb", "chapters", "audio"], enabled: { chapters: false } });
     await screen.findByText("Settings saved.");
+  });
+
+  it("finds segments for movies and series by default", async () => {
+    open("settings/segments");
+    await screen.findByText("TheIntroDB");
+    expect(screen.getByRole("heading", { name: "Find segments" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Find segments for movies" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("switch", { name: "Find segments for series" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("Segments already found keep working when you switch a kind off.")).toBeTruthy();
+  });
+
+  it("saves only the kind that was switched off", async () => {
+    open("settings/segments");
+    await screen.findByText("TheIntroDB");
+    fireEvent.click(screen.getByRole("switch", { name: "Find segments for movies" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(srv.calls).toContain("PUT /settings"));
+    expect(srv.bodies["PUT /settings"]).toEqual({ segmentMovies: false });
+    expect(srv.calls).not.toContain("PUT /segments/sources");
+    await screen.findByText("Settings saved.");
+  });
+
+  it("shows a kind that is stored off as off", async () => {
+    srv.settings = { ...srv.settings, segmentSeries: false };
+    open("settings/segments");
+    await screen.findByText("TheIntroDB");
+    expect(screen.getByRole("switch", { name: "Find segments for series" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("sends no settings change when only the order changes", async () => {
+    open("settings/segments");
+    await screen.findByText("TheIntroDB");
+    fireEvent.click(screen.getByRole("button", { name: "Move TheIntroDB up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(srv.calls).toContain("PUT /segments/sources"));
+    expect(srv.calls).not.toContain("PUT /settings");
   });
 
   it("explains audio analysis and counts the episodes checked", async () => {
@@ -54,7 +90,7 @@ describe("Segments", () => {
     await screen.findByText(/Audio analysis finds intros, recaps and credits/);
     expect(screen.getByText("Audio analysis: 40 of 120 episodes checked")).toBeTruthy();
     expect(screen.queryByText(/ffmpeg has no Chromaprint/)).toBeNull();
-    expect((screen.getAllByRole("switch")[2] as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getAllByRole("switch")[4] as HTMLInputElement).disabled).toBe(false);
   });
 
   it("disables audio analysis without Chromaprint, shows it off and leaves its counts away", async () => {
@@ -64,7 +100,7 @@ describe("Segments", () => {
     await screen.findByText(/Audio analysis finds intros/);
     expect(screen.getByText("Not available in this build")).toBeTruthy();
     expect(screen.queryByText(/ffmpeg has no Chromaprint/)).toBeNull(); // "not available" once
-    const sw = screen.getAllByRole("switch")[2];
+    const sw = screen.getAllByRole("switch")[4];
     expect(sw.hasAttribute("disabled") || sw.getAttribute("aria-disabled") === "true").toBe(true);
     expect(sw.getAttribute("aria-checked") === "true" || (sw as HTMLInputElement).checked === true).toBe(false);
     expect(screen.queryByText(/episodes checked/)).toBeNull();

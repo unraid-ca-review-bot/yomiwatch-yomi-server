@@ -350,6 +350,10 @@ export interface Settings {
   subtitleAudioSync?: boolean;
   /** Whether subtitles move to the top over text at the bottom of the picture. Optional only for older servers (on). */
   subtitlePictureText?: boolean;
+  /** Whether segments are looked up for movies; absent means on. */
+  segmentMovies?: boolean;
+  /** Whether segments are looked up for series; absent means on. */
+  segmentSeries?: boolean;
 }
 
 /** A field of a provider's settings (GET /providers). */

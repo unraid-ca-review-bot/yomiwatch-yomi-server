@@ -1,21 +1,33 @@
 // Settings → Segments: the sources of intro, recap and credits timestamps
 // (the chapters in the file, audio analysis and the segment providers added), on or off and
 // in the order they are used, with how many files have segments. One Save
-// bar: the order and switches go with PUT /segments/sources. Adding and
+// bar: the order and source switches go with PUT /segments/sources, the
+// two kinds (movies, series) with PUT /settings. Adding and
 // setting up providers is done under Settings → Providers (linked here).
 import { A } from "@solidjs/router";
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, onMount, Show } from "solid-js";
 import { api, ApiError, toApiError } from "../../api/client";
 import type { SegmentSource, SegmentStatus, SubtitleProvider } from "../../api/types";
 import Button from "../../components/Button";
 import ErrorText from "../../components/ErrorText";
 import ProviderList from "../../components/ProviderList";
+import Switch from "../../components/Switch";
 import { errorText, lang, t } from "../../i18n";
 import { segmentSourceLabel } from "../../segmentSource";
 import { createSettingsForm } from "../../settingsForm";
 import SettingsPage, { createPageFocus, createSaveErrors } from "./SettingsPage";
 
+/** The PUT /settings body of this page: only the fields that changed. */
+interface SegmentChanges {
+  segmentMovies?: boolean;
+  segmentSeries?: boolean;
+}
+
 export default function Segments() {
+  const [movies, setMovies] = createSignal(true);
+  const [series, setSeries] = createSignal(true);
+  const moviesId = createUniqueId();
+  const seriesId = createUniqueId();
   const [sources, setSources] = createSignal<SegmentSource[]>();
   const [sourcesError, setSourcesError] = createSignal<ApiError>();
   const [order, setOrder] = createSignal<string[]>([]);
@@ -45,9 +57,17 @@ export default function Segments() {
     return order().join() !== list.map((s) => s.id).join() || Object.keys(changedSwitches()).length > 0;
   };
 
-  const form = createSettingsForm<Record<string, never>>({
-    fill() {},
-    changes: () => ({}),
+  const form = createSettingsForm<SegmentChanges>({
+    fill(s) {
+      setMovies(s.segmentMovies !== false);
+      setSeries(s.segmentSeries !== false);
+    },
+    changes(s) {
+      const c: SegmentChanges = {};
+      if (movies() !== (s.segmentMovies !== false)) c.segmentMovies = movies();
+      if (series() !== (s.segmentSeries !== false)) c.segmentSeries = series();
+      return c;
+    },
     focusAfterDiscard: focus.afterDiscard,
     extra: {
       dirty,
@@ -129,6 +149,21 @@ export default function Segments() {
     <SettingsPage section="segments" form={form} focus={focus} barError={errors.bar()}>
       {() => (
         <>
+          <section class="card" aria-labelledby="settings-seg-kinds">
+            <h2 id="settings-seg-kinds">{t("segments.kinds")}</h2>
+            <div class="settings-row">
+              <Switch id={moviesId} labelledBy={`${moviesId}-text`} describedBy={`${moviesId}-hint`} checked={movies()} onChange={setMovies} />
+              <span id={`${moviesId}-text`}>{t("segments.kindMovies")}</span>
+            </div>
+            <div class="settings-row">
+              <Switch id={seriesId} labelledBy={`${seriesId}-text`} describedBy={`${moviesId}-hint`} checked={series()} onChange={setSeries} />
+              <span id={`${seriesId}-text`}>{t("segments.kindSeries")}</span>
+            </div>
+            <p class="settings-note" id={`${moviesId}-hint`}>
+              {t("segments.kindsHint")}
+            </p>
+          </section>
+
           <section class="card" aria-labelledby="settings-seg-sources">
             <h2 id="settings-seg-sources">{t("segments.sources")}</h2>
             <p class="settings-note">{t("segments.intro")}</p>

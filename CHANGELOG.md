@@ -7,6 +7,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### New Features
 
+- **Find segments for movies and series separately.** Two switches under Admin → Settings → Segments stop the search for movies or for series, for example to save TheIntroDB's daily limit; segments already found keep working.
 - **Subtitles move away from text in the picture.** When a video has its own text at the bottom, such as an English translation when someone speaks Italian, the subtitle is shown at the top for that moment, in the web app, on the TV and on iPhone and iPad; switch it off under Admin → Settings → Subtitles. Yomi looks at each video once in the background; the first run takes a while and pauses while someone watches.
 
 ### Changes & Improvements
