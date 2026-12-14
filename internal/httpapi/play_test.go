@@ -477,3 +477,66 @@ func TestPlayFailedWithoutStageBlamesTheAudioFirst(t *testing.T) {
 		t.Fatalf("after a report with converted audio = %v", c)
 	}
 }
+
+// A playback problem expires 30 days after its last report: playback goes
+// back to the best way, the admin screen no longer counts it, and a new
+// report starts counting from one again.
+func TestPlayFailureExpires(t *testing.T) {
+	e := newEnv(t)
+	_, sesTok, _ := e.tvSession()
+	item, _ := e.movie("Alpha", probeH264, "")
+	fail := func(session string) {
+		t.Helper()
+		wantStatus(t, e.do(e.h, "POST", "/api/v1/play/"+session+"/failed", map[string]string{"stage": "video"}, withBearer(sesTok)), http.StatusNoContent)
+	}
+	fail(e.play(sesTok, item, 0).SessionID)
+	fail(e.play(sesTok, item, 0).SessionID)
+	e.play(sesTok, item, 0)
+	if d := e.player.lastCall(t).d; d.Method != "video" {
+		t.Fatalf("with an active problem: %q", d.Method)
+	}
+	active := func() int {
+		t.Helper()
+		ds := decodeBody[[]struct {
+			ActiveFailures int `json:"activeFailures"`
+		}](t, e.adminDo("GET", "/devices", nil))
+		return ds[0].ActiveFailures
+	}
+	if n := active(); n != 1 {
+		t.Fatalf("active before expiry = %d", n)
+	}
+
+	// Age the reports (moving the clock would end the TV's session).
+	age := func(d time.Duration) {
+		t.Helper()
+		if _, err := e.db.Exec(`UPDATE play_failures SET last_failed = last_failed - ?`, int64(d/time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age(failureExpiry - time.Minute)
+	e.play(sesTok, item, 0)
+	if d := e.player.lastCall(t).d; d.Method != "video" {
+		t.Fatalf("just before expiry: %q", d.Method)
+	}
+	age(2 * time.Minute)
+	p := e.play(sesTok, item, 0)
+	if d := e.player.lastCall(t).d; d.Method != "remux" {
+		t.Fatalf("after expiry: %q", d.Method)
+	}
+	if n := active(); n != 0 {
+		t.Fatalf("active after expiry = %d", n)
+	}
+	// One new report is no proof yet: counting starts over.
+	fail(p.SessionID)
+	var n int
+	if err := e.db.QueryRow(`SELECT count FROM play_failures WHERE signature = 'h264'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("count after a report on an expired problem = %d, want 1", n)
+	}
+	e.play(sesTok, item, 0)
+	if d := e.player.lastCall(t).d; d.Method != "remux" {
+		t.Fatalf("after one new report: %q", d.Method)
+	}
+}

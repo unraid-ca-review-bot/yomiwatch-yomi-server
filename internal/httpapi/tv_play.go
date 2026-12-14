@@ -488,8 +488,18 @@ func (a *API) stopSessionsOf(deviceID int64) {
 // server sees itself get this value right away.
 const failureThreshold = 2
 
+// failureExpiry: a signature stops counting this long after its last
+// report, so playback tries the best way again (a problem that was chance,
+// or fixed by an update of the app or the server, does not stay forever).
+// A report after that starts counting from one again.
+const failureExpiry = 30 * 24 * time.Hour
+
+// failureCutoff is the last_failed at or before which a failure has expired.
+func (a *API) failureCutoff() int64 { return a.now().Add(-failureExpiry).Unix() }
+
 func (a *API) deviceFailures(ctx context.Context, deviceID int64) ([]string, error) {
-	rows, err := a.rd.QueryContext(ctx, `SELECT signature FROM play_failures WHERE device_id = ? AND count >= ?`, deviceID, failureThreshold)
+	rows, err := a.rd.QueryContext(ctx, `SELECT signature FROM play_failures WHERE device_id = ? AND count >= ? AND last_failed > ?`,
+		deviceID, failureThreshold, a.failureCutoff())
 	if err != nil {
 		return nil, err
 	}
@@ -589,13 +599,17 @@ func writeTranscodingOff(w http.ResponseWriter) {
 // one; a failure the server saw itself is certain and gets failureThreshold
 // right away.
 func (a *API) recordFailure(ctx context.Context, deviceID int64, sig string, server bool) error {
+	// An expired failure counts from nothing again (failureExpiry).
+	cutoff := a.failureCutoff()
 	q := `INSERT INTO play_failures(device_id, signature, count, last_failed) VALUES(?, ?, 1, ?)
-		ON CONFLICT(device_id, signature) DO UPDATE SET count = count + 1, last_failed = excluded.last_failed`
-	args := []any{deviceID, sig, a.now().Unix()}
+		ON CONFLICT(device_id, signature) DO UPDATE SET
+		count = CASE WHEN last_failed > ? THEN count + 1 ELSE 1 END, last_failed = excluded.last_failed`
+	args := []any{deviceID, sig, a.now().Unix(), cutoff}
 	if server {
 		q = `INSERT INTO play_failures(device_id, signature, count, last_failed) VALUES(?, ?, ?, ?)
-			ON CONFLICT(device_id, signature) DO UPDATE SET count = max(count, excluded.count), last_failed = excluded.last_failed`
-		args = []any{deviceID, sig, failureThreshold, a.now().Unix()}
+			ON CONFLICT(device_id, signature) DO UPDATE SET
+			count = max(CASE WHEN last_failed > ? THEN count ELSE 0 END, excluded.count), last_failed = excluded.last_failed`
+		args = []any{deviceID, sig, failureThreshold, a.now().Unix(), cutoff}
 	}
 	_, err := a.db.ExecContext(ctx, q, args...)
 	return err

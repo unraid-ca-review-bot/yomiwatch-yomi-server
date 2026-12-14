@@ -298,7 +298,8 @@ Anything else is `400 invalid_track_index`.
   If the retry works, the step is remembered for that device. A timeout does not trigger a retry.
 - **Reports to `/failed`** are counted per device and per signature (e.g. `hevc-main10-hdr10`,
   `audio-dts`). A report without `stage` counts against the audio when it was sent unchanged,
-  otherwise against the video. From two reports in different sessions on, the server picks a heavier step. An
+  otherwise against the video. A signature stops counting 30 days after its last report; a report
+  after that counts from one again. From two reports in different sessions on, the server picks a heavier step. An
   administrator clears them with `DELETE /devices/{id}/failures`, also for a browser (listed with
   `GET /browser-devices`).
 
@@ -485,7 +486,8 @@ Base path `/admin/api/v1`.
   changing which libraries a household sees ends the sessions and playback that are no longer
   allowed.
 - **`pairedBy`** is `null` when an administrator paired the TV, otherwise `{userId, username}`.
-- **`activeFailures`** counts the failures that are still active. `lastFailedAt` is the most
+- **`activeFailures`** counts the failures that are still active (reported often enough, the last
+  time less than 30 days ago). `lastFailedAt` is the most
   recent failure of any kind.
 
 ### Libraries and items

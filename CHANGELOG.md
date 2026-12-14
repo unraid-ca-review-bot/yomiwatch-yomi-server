@@ -7,6 +7,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Changes & Improvements
 
+- **Playback problems expire after 30 days.** A TV or browser that had trouble playing some titles got a lighter way to play them for good; 30 days after the last problem Yomi now tries the best way again by itself. Reset in Admin → Devices still does it at once.
 - **Reset a browser's playback problems.** A browser that had trouble playing some titles kept getting them converted, and there was no way to undo that; Admin → Devices now lists such browsers under Browsers with playback problems, with Reset, like a TV.
 - **Sync subtitles also checks downloaded subtitles again.** Until now it only checked the subtitle files next to the video and downloads not checked yet; a downloaded subtitle that was synced before is now aligned again too (Admin → Movies or Series → a title → Sync subtitles).
 

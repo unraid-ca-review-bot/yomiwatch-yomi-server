@@ -526,10 +526,10 @@ type pairedByJSON struct {
 // are not managed here); where adds conditions ("AND ...").
 func (a *API) adminDevices(ctx context.Context, where string, args ...any) ([]deviceJSON, error) {
 	rows, err := a.rd.QueryContext(ctx, `SELECT id, name, household_id, locked_profile_id, created_at, last_seen, capabilities_json,
-		(SELECT COUNT(*) FROM play_failures f WHERE f.device_id = devices.id AND f.count >= ?),
+		(SELECT COUNT(*) FROM play_failures f WHERE f.device_id = devices.id AND f.count >= ? AND f.last_failed > ?),
 		(SELECT COALESCE(MAX(f.last_failed), 0) FROM play_failures f WHERE f.device_id = devices.id),
 		paired_by_user_id, (SELECT username FROM users u WHERE u.id = devices.paired_by_user_id)
-		FROM devices WHERE kind = 'tv' `+where+` ORDER BY id`, append([]any{failureThreshold}, args...)...)
+		FROM devices WHERE kind = 'tv' `+where+` ORDER BY id`, append([]any{failureThreshold, a.failureCutoff()}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -1376,10 +1376,10 @@ type browserDeviceJSON struct {
 // recently seen first, so their problems can be reset.
 func (a *API) listBrowserDevices(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.rd.QueryContext(r.Context(), `SELECT d.id, d.name, u.username, d.last_seen,
-		(SELECT COUNT(*) FROM play_failures f WHERE f.device_id = d.id AND f.count >= ?) AS active,
+		(SELECT COUNT(*) FROM play_failures f WHERE f.device_id = d.id AND f.count >= ? AND f.last_failed > ?) AS active,
 		(SELECT COALESCE(MAX(f.last_failed), 0) FROM play_failures f WHERE f.device_id = d.id)
 		FROM devices d LEFT JOIN users u ON u.id = d.user_id
-		WHERE d.kind = 'browser' AND active > 0 ORDER BY d.last_seen DESC, d.id`, failureThreshold)
+		WHERE d.kind = 'browser' AND active > 0 ORDER BY d.last_seen DESC, d.id`, failureThreshold, a.failureCutoff())
 	if err != nil {
 		a.internal(w, err)
 		return
@@ -1417,6 +1417,7 @@ func (a *API) listFailures(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	cutoff := a.failureCutoff()
 	rows, err := a.rd.QueryContext(r.Context(), `SELECT signature, count, last_failed FROM play_failures
 		WHERE device_id = ? ORDER BY signature`, id)
 	if err != nil {
@@ -1436,7 +1437,7 @@ func (a *API) listFailures(w http.ResponseWriter, r *http.Request) {
 			t := time.Unix(last, 0).UTC()
 			f.LastFailedAt = &t
 		}
-		f.Active = f.Count >= failureThreshold
+		f.Active = f.Count >= failureThreshold && last > cutoff
 		out = append(out, f)
 	}
 	if err := rows.Err(); err != nil {
