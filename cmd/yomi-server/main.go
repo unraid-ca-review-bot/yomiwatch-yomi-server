@@ -31,6 +31,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/images"
 	"github.com/yomiwatch/yomi-server/internal/lanannounce"
 	"github.com/yomiwatch/yomi-server/internal/listen"
+	"github.com/yomiwatch/yomi-server/internal/logfile"
 	"github.com/yomiwatch/yomi-server/internal/opensubtitles"
 	"github.com/yomiwatch/yomi-server/internal/picworker"
 	"github.com/yomiwatch/yomi-server/internal/play"
@@ -122,6 +123,12 @@ func main() {
 		}
 		return
 	}
+	// The log also goes to a file per day in <config>/logs, kept for a week,
+	// so it can be read back after the container's own output is gone (a
+	// new container after an update, a restart).
+	logs := logfile.New(filepath.Join(cfg.ConfigDir, "logs"), logKeepDays, time.Local, nil)
+	log = slog.New(slog.NewJSONHandler(io.MultiWriter(logs, os.Stderr), nil))
+	slog.SetDefault(log)
 	if err := run(cfg, log); err != nil {
 		var pe *portInUseError
 		var nse *db.NewerSchemaError
@@ -140,6 +147,9 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// logKeepDays: the log files of today and this many days before it are kept.
+const logKeepDays = 7
 
 func run(cfg config.Config, log *slog.Logger) error {
 	if cfg.BuiltinTMDBKey == "" {

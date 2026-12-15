@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"math/big"
 	"slices"
 	"sync"
@@ -74,7 +75,10 @@ func TestCertConfig(t *testing.T) {
 	f := &fakeChallenger{}
 	p := &dnsProvider{client: func() (challenger, error) { return f, nil }}
 	for _, staging := range []bool{false, true} {
-		cfg, cache, iss := newCertConfig("/cfg", staging, p)
+		cfg, cache, iss := newCertConfig("/cfg", staging, p, slog.New(slog.DiscardHandler))
+		if cfg.Logger == nil || iss.Logger == nil {
+			t.Fatal("CertMagic must log through Yomi's logger")
+		}
 		cache.Stop()
 		fs, ok := cfg.Storage.(*certmagic.FileStorage)
 		if !ok || fs.Path != "/cfg/certs" {

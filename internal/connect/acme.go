@@ -72,14 +72,17 @@ func (p *dnsProvider) DeleteRecords(ctx context.Context, _ string, recs []libdns
 
 // newCertConfig creates the CertMagic configuration (without requesting
 // anything): storage in <configDir>/certs, Let's Encrypt (staging if
-// requested), DNS-01 via provider only.
-func newCertConfig(configDir string, staging bool, provider certmagic.DNSProvider) (*certmagic.Config, *certmagic.Cache, *certmagic.ACMEIssuer) {
+// requested), DNS-01 via provider only, logging to log.
+func newCertConfig(configDir string, staging bool, provider certmagic.DNSProvider, log *slog.Logger) (*certmagic.Config, *certmagic.Cache, *certmagic.ACMEIssuer) {
+	zl := zapToSlog(log)
 	var cfg *certmagic.Config
 	cache := certmagic.NewCache(certmagic.CacheOptions{
 		GetConfigForCert: func(certmagic.Certificate) (*certmagic.Config, error) { return cfg, nil },
+		Logger:           zl,
 	})
 	cfg = certmagic.New(cache, certmagic.Config{
 		Storage: &certmagic.FileStorage{Path: filepath.Join(configDir, "certs")},
+		Logger:  zl,
 	})
 	ca := certmagic.LetsEncryptProductionCA
 	if staging {
@@ -87,6 +90,7 @@ func newCertConfig(configDir string, staging bool, provider certmagic.DNSProvide
 	}
 	iss := certmagic.NewACMEIssuer(cfg, certmagic.ACMEIssuer{
 		CA:                      ca,
+		Logger:                  zl,
 		Agreed:                  true,
 		DisableHTTPChallenge:    true,
 		DisableTLSALPNChallenge: true,
@@ -206,7 +210,7 @@ func (s *Service) TLSConfig(ctx context.Context) (*tls.Config, error) {
 			}
 			return c, nil
 		}}
-		cfg, cache, _ := newCertConfig(s.cfg.ConfigDir, s.cfg.ACMEStaging, provider)
+		cfg, cache, _ := newCertConfig(s.cfg.ConfigDir, s.cfg.ACMEStaging, provider, s.opt.Logger)
 		if s.opt.Events != nil {
 			cfg.OnEvent = certEventHandler(s.opt.Events, cfg.Storage.Load, s.log)
 		}
