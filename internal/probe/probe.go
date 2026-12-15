@@ -18,6 +18,7 @@ type Video struct {
 	Codec, Profile                 string
 	Level, Width, Height, BitDepth int
 	FPS                            float64
+	BitRate                        int    // bit/s of the video stream; 0 = unknown
 	HDR                            string // "", "hdr10", "hlg", "dv", "dv-hdr10"
 }
 
@@ -62,6 +63,7 @@ type rawStream struct {
 	ColorTransfer    string            `json:"color_transfer"`
 	BitsPerRawSample string            `json:"bits_per_raw_sample"`
 	AvgFrameRate     string            `json:"avg_frame_rate"`
+	BitRate          string            `json:"bit_rate"`
 	Channels         int               `json:"channels"`
 	Disposition      map[string]int    `json:"disposition"`
 	Tags             map[string]string `json:"tags"`
@@ -149,6 +151,13 @@ func parseVideo(s rawStream) Video {
 		Width: s.Width, Height: s.Height, FPS: parseRate(s.AvgFrameRate),
 	}
 	v.BitDepth, _ = strconv.Atoi(s.BitsPerRawSample)
+	// MP4 gives the stream's bit_rate, MKV the BPS tag of mkvmerge.
+	for _, b := range []string{s.BitRate, s.Tags["BPS"], s.Tags["BPS-eng"]} {
+		if n, err := strconv.Atoi(b); err == nil && n > 0 {
+			v.BitRate = n
+			break
+		}
+	}
 	if v.BitDepth == 0 {
 		v.BitDepth = depthFromPixFmt(s.PixFmt)
 	}

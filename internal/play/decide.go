@@ -75,6 +75,7 @@ type Decision struct {
 	SourceHeight        int
 	SourceAudioCodec    string // probe.Audio.Codec of the chosen track ("" = no audio)
 	SourceAudioChannels int    // its channels (the stereo downmix depends on them)
+	SourceVideoKbps     int    // the video's bitrate (else the file's); 0 = unknown
 
 	// Quality step under a bitrate limit (see Ladder). All 0 without a limit.
 	VideoKbps           int // video bitrate in kbit/s; 0 = today's defaults
@@ -166,7 +167,10 @@ func IsTextSubtitle(codec string) bool {
 func Decide(info probe.Info, caps Capabilities, req Request, failures []string) Decision {
 	d := Decision{AudioIndex: -1, SubtitleIndex: -1,
 		SourceVideoCodec: info.Video.Codec, SourceHDR: info.Video.HDR, SourceWidth: info.Video.Width,
-		SourceHeight: info.Video.Height}
+		SourceHeight: info.Video.Height, SourceVideoKbps: info.Video.BitRate / 1000}
+	if d.SourceVideoKbps == 0 {
+		d.SourceVideoKbps = info.BitRate / 1000 // the whole file: a little high, only ever capped
+	}
 	limited := req.MaxKbps > 0
 
 	// Subtitle.

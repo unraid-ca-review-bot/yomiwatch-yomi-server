@@ -98,12 +98,9 @@ func BuildArgs(path string, d Decision, startS float64, hwInfo hw.Hardware, outD
 		hevcOut = d.SourceVideoCodec == "hevc"
 	} else {
 		hevc := d.VideoCodec == "hevc"
-		bitrate := "8M"
-		if d.SourceWidth > 1920 {
-			bitrate = "20M"
-		}
+		bitrate := sourceBitrate(d)
 		// A limited session (C5) gets the step's bitrate as target and cap;
-		// HEVC keeps the same numbers. Unlimited stays as it was.
+		// HEVC keeps the same numbers.
 		var capArgs []string
 		if d.VideoKbps > 0 {
 			k := strconv.Itoa(d.VideoKbps)
@@ -272,4 +269,32 @@ func stereoDownmix(channels int) string {
 		return "pan=stereo|c0<c2+0.707*c0+0.5*c4+0.5*c6|c1<c2+0.707*c1+0.5*c5+0.5*c7"
 	}
 	return ""
+}
+
+// sourceBitrate is the bitrate of an unlimited video transcode on a
+// hardware encoder (libx264 uses a CRF instead): 8M, 20M above 1920 wide,
+// or less when the source has less, as Jellyfin does: the source's video
+// bitrate times what the output codec needs next to the source's (H.264
+// about 1.5x HEVC, AV1 or VP9; HEVC about 0.7x H.264), at least 1500k.
+func sourceBitrate(d Decision) string {
+	capK := 8000
+	if d.SourceWidth > 1920 {
+		capK = 20000
+	}
+	if d.SourceVideoKbps <= 0 {
+		return strconv.Itoa(capK/1000) + "M"
+	}
+	efficient := func(c string) bool { return c == "hevc" || c == "av1" || c == "vp9" }
+	factor := 1.0
+	switch {
+	case d.VideoCodec == "h264" && efficient(d.SourceVideoCodec):
+		factor = 1.5
+	case d.VideoCodec == "hevc" && !efficient(d.SourceVideoCodec):
+		factor = 0.7
+	}
+	k := int(float64(d.SourceVideoKbps) * factor)
+	if k >= capK {
+		return strconv.Itoa(capK/1000) + "M"
+	}
+	return strconv.Itoa(max(k, 1500)) + "k"
 }

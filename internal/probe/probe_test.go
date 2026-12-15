@@ -213,3 +213,28 @@ func TestRunChapters(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+// The video's bitrate comes from the stream's bit_rate (MP4) or the BPS
+// tag mkvmerge writes (older versions: BPS-eng); 0 when neither is there.
+func TestParseVideoBitRate(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stream string
+		want   int
+	}{
+		"bit_rate":  {`"bit_rate":"4500000"`, 4500000},
+		"BPS tag":   {`"tags":{"BPS":"23745178"}`, 23745178},
+		"BPS-eng":   {`"tags":{"BPS-eng":"9000000"}`, 9000000},
+		"unknown":   {`"tags":{"title":"x"}`, 0},
+		"not a num": {`"bit_rate":"N/A"`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			info, err := Parse([]byte(`{"format":{"format_name":"matroska,webm","duration":"60"},"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":1920,"height":1080,` + tc.stream + `}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Video.BitRate != tc.want {
+				t.Errorf("bit rate %d, want %d", info.Video.BitRate, tc.want)
+			}
+		})
+	}
+}

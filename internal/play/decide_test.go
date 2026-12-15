@@ -205,3 +205,15 @@ func TestDecideExternalSubtitle(t *testing.T) {
 		t.Fatalf("not offered: %+v", d)
 	}
 }
+
+// The source's video bitrate goes into the decision (for the transcode's
+// bitrate): the stream's own, else the whole file's.
+func TestDecideSourceVideoKbps(t *testing.T) {
+	v := probe.Video{Codec: "av1", Width: 1920, BitDepth: 8}
+	if d := Decide(probe.Info{Video: probe.Video{Codec: "av1", Width: 1920, BitDepth: 8, BitRate: 3_000_000}, BitRate: 9_000_000}, DefaultCapabilities(), Request{AudioIndex: -1, SubtitleIndex: -1}, nil); d.SourceVideoKbps != 3000 {
+		t.Errorf("from the stream: %d", d.SourceVideoKbps)
+	}
+	if d := Decide(probe.Info{Video: v, BitRate: 9_000_000}, DefaultCapabilities(), Request{AudioIndex: -1, SubtitleIndex: -1}, nil); d.SourceVideoKbps != 9000 {
+		t.Errorf("from the file: %d", d.SourceVideoKbps)
+	}
+}
