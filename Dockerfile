@@ -63,6 +63,13 @@ FROM debian:bookworm-slim
 # i965 (Intel) and radeonsi (AMD). Debian's mesa-va-drivers and
 # intel-media-va-driver-non-free are therefore not installed: they were
 # duplicates and pulled in LLVM, z3 and ICU (about 220 MB).
+# intel-opencl-icd (amd64 only): Intel's OpenCL runtime, so HDR10 is tone
+# mapped on the GPU (tonemap_opencl) instead of the CPU when a video is
+# converted: 4K HDR to HEVC went from 1.84x to 4.07x realtime with ~4 s
+# CPU per 30 s on a UHD 770. It brings LLVM and z3 again (about 260 MB);
+# Intel's own packages need a newer glibc than bookworm, and on trixie
+# ffmpeg's OpenCL kernel did not compile with them. The hardware test
+# finds out whether it works (hw.Hardware.OpenCL).
 # The key is stored as .asc, so gnupg is not needed. setpriv (util-linux)
 # is already in the base image.
 RUN set -eu; \
@@ -75,6 +82,7 @@ RUN set -eu; \
       > /etc/apt/sources.list.d/jellyfin.sources; \
     apt-get update; \
     apt-get install -y --no-install-recommends jellyfin-ffmpeg7; \
+    if [ "$arch" = amd64 ]; then apt-get install -y --no-install-recommends intel-opencl-icd; fi; \
     apt-get purge -y --auto-remove curl; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt/* /var/log/dpkg.log \
       /usr/share/doc/* /usr/share/man/* /usr/share/info/*; \

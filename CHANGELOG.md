@@ -11,13 +11,12 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 - **Looking for text in the picture barely uses the processor any more.** When the graphics card can decode a video, the background check for text in the picture now lets it do the decoding; for a 4K film that took about 12 processor cores, now hardly any, and the check is twice as fast.
 - **Clearer voices when surround sound is converted to stereo.** In the browser and on iPhone, 5.1 and 7.1 sound is mixed down to stereo with the centre channel, where the voices are, in front, so dialogue no longer gets lost under music and effects.
 - **Converted videos use no more bandwidth than they need.** A video that Yomi converts on the graphics card no longer always gets 8 Mbit/s (20 Mbit/s for 4K): a file with a lower bitrate keeps about its own, so a small file stays small on the network.
-- **Faster video conversion on Intel graphics.** When the hardware test finds Intel's low-power encoder working, Yomi now uses it; on a recent Intel processor 4K converts about a third faster, so it keeps up more easily.
+- **Faster video conversion on Intel graphics, with far less processor load.** When the hardware test finds Intel's low-power encoder working, Yomi now uses it (4K converts about a third faster). Videos the graphics card can decode are now also decoded there, so converting a normal (SDR) video, or an HDR video for a slower connection, takes a fraction of the processor time it used to; if that fails for a file, Yomi decodes it on the processor as before.
 
 ## [0.12.0] - 2026-12-15
 
 ### Changes & Improvements
 
-- **Faster video conversion on Intel graphics, with far less processor load.** When the hardware test finds Intel's low-power encoder working, Yomi now uses it (4K converts about a third faster). Videos the graphics card can decode are now also decoded there, so converting a normal (SDR) video, or an HDR video for a slower connection, takes a fraction of the processor time it used to; if that fails for a file, Yomi decodes it on the processor as before.
 - **Playback problems expire after 30 days.** A TV or browser that had trouble playing some titles got a lighter way to play them for good; 30 days after the last problem Yomi now tries the best way again by itself. Reset in Admin → Devices still does it at once.
 - **Reset a browser's playback problems.** A browser that had trouble playing some titles kept getting them converted, and there was no way to undo that; Admin → Devices now lists such browsers under Browsers with playback problems, with Reset, like a TV.
 - **Sync subtitles also checks downloaded subtitles again.** Until now it only checked the subtitle files next to the video and downloads not checked yet; a downloaded subtitle that was synced before is now aligned again too (Admin → Movies or Series → a title → Sync subtitles).
