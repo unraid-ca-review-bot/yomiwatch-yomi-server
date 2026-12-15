@@ -69,11 +69,12 @@ type Decision struct {
 	Warnings      []Warning
 
 	// Properties of the source, for BuildArgs (tone mapping, scaling, hvc1 tag).
-	SourceVideoCodec string // probe.Video.Codec
-	SourceHDR        string // "", "hdr10", "hlg", "dv", "dv-hdr10"
-	SourceWidth      int
-	SourceHeight     int
-	SourceAudioCodec string // probe.Audio.Codec of the chosen track ("" = no audio)
+	SourceVideoCodec    string // probe.Video.Codec
+	SourceHDR           string // "", "hdr10", "hlg", "dv", "dv-hdr10"
+	SourceWidth         int
+	SourceHeight        int
+	SourceAudioCodec    string // probe.Audio.Codec of the chosen track ("" = no audio)
+	SourceAudioChannels int    // its channels (the stereo downmix depends on them)
 
 	// Quality step under a bitrate limit (see Ladder). All 0 without a limit.
 	VideoKbps           int // video bitrate in kbit/s; 0 = today's defaults
@@ -205,7 +206,7 @@ func Decide(info probe.Info, caps Capabilities, req Request, failures []string) 
 			a = info.Audio[i]
 		}
 		track = a
-		d.AudioIndex, d.SourceAudioCodec = a.Index, a.Codec
+		d.AudioIndex, d.SourceAudioCodec, d.SourceAudioChannels = a.Index, a.Codec, a.Channels
 		failed := slices.Contains(failures, AudioSignature(a))
 		if audioCopyable(a, caps) && !failed {
 			d.AudioCodec, d.AudioChannels = "copy", a.Channels

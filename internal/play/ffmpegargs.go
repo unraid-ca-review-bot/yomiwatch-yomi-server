@@ -159,7 +159,12 @@ func BuildArgs(path string, d Decision, startS float64, hwInfo hw.Hardware, outD
 				a = append(a, "-ac", strconv.Itoa(min(d.AudioChannels, 6)))
 			}
 		case "aac":
-			a = append(a, "-c:a", "aac", "-b:a", "192k", "-ac", "2")
+			a = append(a, "-c:a", "aac", "-b:a", "192k")
+			if mix := stereoDownmix(d.SourceAudioChannels); mix != "" {
+				a = append(a, "-af", mix)
+			} else {
+				a = append(a, "-ac", "2")
+			}
 		default:
 			a = append(a, "-c:a", "copy")
 			if d.SourceAudioCodec == "aac" {
@@ -248,4 +253,23 @@ func joinFilters(parts ...string) string {
 		}
 	}
 	return strings.Join(f, ",")
+}
+
+// stereoDownmix is the filter that mixes 5.1 or 7.1 down to stereo with
+// the dialogue in front, as Jellyfin's downmix options do: ffmpeg's own
+// downmix (-ac 2) gives the centre channel, where the voices are, 0.707
+// next to 1.0 for the front channels and normalizes, so speech gets quiet
+// next to music and effects. Here the centre counts in full, the fronts
+// 0.707, the surrounds 0.5 and the LFE not; "<" normalizes each side so
+// nothing clips. Speech is about 6 dB louder next to the rest than with
+// -ac 2. "" for other layouts (ffmpeg's downmix then). The channel order
+// is ffmpeg's after decoding: FL FR FC LFE BL BR (SL SR).
+func stereoDownmix(channels int) string {
+	switch channels {
+	case 6:
+		return "pan=stereo|c0<c2+0.707*c0+0.5*c4|c1<c2+0.707*c1+0.5*c5"
+	case 8:
+		return "pan=stereo|c0<c2+0.707*c0+0.5*c4+0.5*c6|c1<c2+0.707*c1+0.5*c5+0.5*c7"
+	}
+	return ""
 }

@@ -8,6 +8,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 ### Changes & Improvements
 
 - **A progress bar above Continue watching.** In the web app, a film's or series' page and the big picture on Home now show how far you are, with a bar and the minutes left above the buttons; the button itself just says Continue watching (for a series with the episode), the same everywhere.
+- **Clearer voices when surround sound is converted to stereo.** In the browser and on iPhone, 5.1 and 7.1 sound is mixed down to stereo with the centre channel, where the voices are, in front, so dialogue no longer gets lost under music and effects.
 - **Faster video conversion on Intel graphics.** When the hardware test finds Intel's low-power encoder working, Yomi now uses it; on a recent Intel processor 4K converts about a third faster, so it keeps up more easily.
 
 ## [0.12.0] - 2026-12-15
