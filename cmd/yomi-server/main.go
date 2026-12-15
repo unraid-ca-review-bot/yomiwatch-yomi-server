@@ -328,6 +328,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	picWorker := picworker.New(picworker.Config{
 		DB: database, ReadDB: readDB, FFmpeg: cfg.FFmpeg, Logger: log,
 		MetadataLanguage: func(context.Context) string { return api.MetadataLanguage() },
+		Hardware:         func() hw.Hardware { return api.Hardware() },
 	})
 
 	// Scans a library soon after its files change. It scans through api

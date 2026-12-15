@@ -83,6 +83,10 @@ type Decision struct {
 	OutHeight           int // height after scaling into the box; set only when VideoKbps > 0
 }
 
+// VideoKey is what a device or the GPU has to decode for v: "hevc-main10"
+// for 10-bit HEVC, else the codec ("h264", "hevc", "av1", "vp9", ...).
+func VideoKey(v probe.Video) string { return videoKey(v) }
+
 func videoKey(v probe.Video) string {
 	if v.Codec == "hevc" {
 		if v.BitDepth >= 10 || v.Profile == "Main 10" {

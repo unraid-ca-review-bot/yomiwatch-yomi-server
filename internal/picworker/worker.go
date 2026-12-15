@@ -17,7 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yomiwatch/yomi-server/internal/hw"
 	"github.com/yomiwatch/yomi-server/internal/picturetext"
+	"github.com/yomiwatch/yomi-server/internal/play"
 	"github.com/yomiwatch/yomi-server/internal/probe"
 	"github.com/yomiwatch/yomi-server/internal/subsettings"
 )
@@ -60,9 +62,12 @@ type Config struct {
 	DB     *sql.DB // writer
 	ReadDB *sql.DB // nil: DB
 	FFmpeg string
-	// Analyse finds the text ranges of a file; nil: picturetext.Analyse
-	// with FFmpeg and the default parameters.
-	Analyse func(ctx context.Context, path string, durationS float64) ([]picturetext.Range, error)
+	// Analyse finds the text ranges of a file, decoding on the GPU at
+	// device ("" = software); nil: picturetext.AnalyseOn with FFmpeg and the
+	// default parameters.
+	Analyse func(ctx context.Context, path string, durationS float64, device string) ([]picturetext.Range, error)
+	// Hardware is the current hardware test result; nil: software only.
+	Hardware func() hw.Hardware
 	// MetadataLanguage gives the default subtitle language; nil: none.
 	MetadataLanguage func(ctx context.Context) string
 	Logger           *slog.Logger
@@ -92,8 +97,8 @@ func New(cfg Config) *Worker {
 	}
 	if cfg.Analyse == nil {
 		ffmpeg := cfg.FFmpeg
-		cfg.Analyse = func(ctx context.Context, path string, durationS float64) ([]picturetext.Range, error) {
-			return picturetext.Analyse(ctx, ffmpeg, path, durationS, picturetext.DefaultParams)
+		cfg.Analyse = func(ctx context.Context, path string, durationS float64, device string) ([]picturetext.Range, error) {
+			return picturetext.AnalyseOn(ctx, ffmpeg, path, durationS, picturetext.DefaultParams, device)
 		}
 	}
 	return &Worker{cfg: cfg, db: cfg.DB, rd: cfg.ReadDB, log: cfg.Logger, now: cfg.Now, watchEvery: watchEvery,
@@ -183,8 +188,14 @@ type target struct {
 // failed, and the wake stops.
 func (w *Worker) analyse(ctx context.Context, t target) (ranges []picturetext.Range, ok bool) {
 	var dur float64
+	device := ""
 	if info, err := probe.Parse([]byte(t.probeJSON)); err == nil {
 		dur = info.DurationS
+		if w.cfg.Hardware != nil {
+			if h := w.cfg.Hardware(); h.Kind == "vaapi" && h.Decodes(play.VideoKey(info.Video)) {
+				device = h.Device
+			}
+		}
 	}
 	limit := w.fileLimit(dur)
 	actx, cancel := context.WithTimeout(ctx, limit)
@@ -210,7 +221,7 @@ func (w *Worker) analyse(ctx context.Context, t target) (ranges []picturetext.Ra
 			}
 		}
 	}()
-	ranges, err := w.cfg.Analyse(actx, t.path, dur)
+	ranges, err := w.cfg.Analyse(actx, t.path, dur, device)
 	close(done)
 	wg.Wait()
 	if ctx.Err() != nil || stopped.Load() {

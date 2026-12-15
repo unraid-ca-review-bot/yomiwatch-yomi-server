@@ -501,6 +501,10 @@ func (a *API) address() address {
 // not custom, or the stored URL was rejected).
 func (a *API) CustomURL() string { return a.address().customURL }
 
+// Hardware is the current hardware test result (for the background
+// workers that decode on the GPU).
+func (a *API) Hardware() hw.Hardware { return a.currentHardware() }
+
 func (a *API) currentHardware() hw.Hardware {
 	a.mu.Lock()
 	defer a.mu.Unlock()

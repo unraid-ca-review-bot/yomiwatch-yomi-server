@@ -25,18 +25,42 @@ const (
 // ffmpegArgs maps the first real video stream (0:V skips cover art). With
 // -fps_mode passthrough, ffmpeg does not pad the start with copies of the
 // first frame when the video starts after the other streams: frame i is at
-// the video's own start + i*StepMs.
-func ffmpegArgs(path string) []string {
-	return []string{"-v", "error", "-nostdin", "-i", path, "-map", "0:V:0", "-an", "-sn",
-		"-vf", fmt.Sprintf("fps=2,crop=iw:ih*0.3:0:ih*0.7,scale=%d:%d,format=gray", FrameW, FrameH),
-		"-fps_mode", "passthrough", "-f", "rawvideo", "-"}
+// the video's own start + i*StepMs. With device (a VAAPI render node) the
+// GPU decodes and scales and only the two frames a second that are kept
+// go to the CPU: decoding a 4K film in software kept 11 cores busy.
+func ffmpegArgs(path, device string) []string {
+	args := []string{"-v", "error", "-nostdin"}
+	vf := fmt.Sprintf("fps=2,crop=iw:ih*0.3:0:ih*0.7,scale=%d:%d,format=gray", FrameW, FrameH)
+	if device != "" {
+		args = append(args, "-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi")
+		vf = fmt.Sprintf("fps=2,scale_vaapi=w=%d:h=-2:format=nv12,hwdownload,format=nv12,crop=iw:ih*0.3:0:ih*0.7,scale=%d:%d,format=gray",
+			FrameW, FrameW, FrameH)
+	}
+	return append(args, "-i", path, "-map", "0:V:0", "-an", "-sn", "-vf", vf,
+		"-fps_mode", "passthrough", "-f", "rawvideo", "-")
 }
 
 // Analyse decodes the bottom 30% of the video at two frames a second, at the
 // lowest priority, and returns the ranges where text is burned into it, in
 // ms from the video stream's own start.
 func Analyse(ctx context.Context, ffmpeg, path string, durationS float64, p Params) ([]Range, error) {
-	cmd := exec.CommandContext(ctx, ffmpeg, ffmpegArgs(path)...)
+	return analyse(ctx, ffmpeg, path, durationS, p, "")
+}
+
+// AnalyseOn is Analyse with the GPU at device (a VAAPI render node; ""
+// none) decoding; when that fails, it runs again in software.
+func AnalyseOn(ctx context.Context, ffmpeg, path string, durationS float64, p Params, device string) ([]Range, error) {
+	if device != "" {
+		r, err := analyse(ctx, ffmpeg, path, durationS, p, device)
+		if err == nil || ctx.Err() != nil {
+			return r, err
+		}
+	}
+	return analyse(ctx, ffmpeg, path, durationS, p, "")
+}
+
+func analyse(ctx context.Context, ffmpeg, path string, durationS float64, p Params, device string) ([]Range, error) {
+	cmd := exec.CommandContext(ctx, ffmpeg, ffmpegArgs(path, device)...)
 	cmd.WaitDelay = 2 * time.Second
 	var stderr speech.Tail
 	cmd.Stderr = &stderr

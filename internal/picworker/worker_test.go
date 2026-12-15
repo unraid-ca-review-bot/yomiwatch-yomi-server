@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yomiwatch/yomi-server/internal/db"
+	"github.com/yomiwatch/yomi-server/internal/hw"
 	"github.com/yomiwatch/yomi-server/internal/picturetext"
 	"github.com/yomiwatch/yomi-server/internal/subsettings"
 )
@@ -22,16 +23,18 @@ const probeJSON = `{"format":{"format_name":"matroska,webm","duration":"600.0"},
 
 // fakeAnalyse records the paths it gets and answers from its maps.
 type fakeAnalyse struct {
-	mu     sync.Mutex
-	calls  []string
-	ranges map[string][]picturetext.Range
-	fail   map[string]bool
-	block  func(ctx context.Context) error // when set, called instead
+	mu      sync.Mutex
+	calls   []string
+	devices []string // the GPU device of each call ("" = software)
+	ranges  map[string][]picturetext.Range
+	fail    map[string]bool
+	block   func(ctx context.Context) error // when set, called instead
 }
 
-func (f *fakeAnalyse) analyse(ctx context.Context, path string, _ float64) ([]picturetext.Range, error) {
+func (f *fakeAnalyse) analyse(ctx context.Context, path string, _ float64, device string) ([]picturetext.Range, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, path)
+	f.devices = append(f.devices, device)
 	block, r, fail := f.block, f.ranges[path], f.fail[path]
 	f.mu.Unlock()
 	if block != nil {
@@ -400,5 +403,28 @@ func TestWatchingStopsAnalysis(t *testing.T) {
 	}
 	if r := e.result(f); r != "" {
 		t.Fatalf("stored %q", r)
+	}
+}
+
+// The GPU decodes for the analysis when the hardware test found it decodes
+// the file's codec; otherwise the software does.
+func TestAnalysisDecodesOnTheGPU(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hw   hw.Hardware
+		want string
+	}{
+		"decodes h264": {hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", Decode: []string{"h264"}}, "/dev/dri/renderD128"},
+		"not h264":     {hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", Decode: []string{"hevc"}}, ""},
+		"no gpu":       {hw.Hardware{Kind: "cpu"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.w.cfg.Hardware = func() hw.Hardware { return tc.hw }
+			e.movie("A", ",nl,", 10)
+			e.wake()
+			if got := e.fa.devices; len(got) != 1 || got[0] != tc.want {
+				t.Fatalf("devices %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
