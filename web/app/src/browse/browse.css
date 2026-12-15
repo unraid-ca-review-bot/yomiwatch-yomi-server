@@ -42,12 +42,20 @@
   .btn-glass:hover {
     color: #fff;
   }
+  .btn-glass.btn-on:hover {
+    color: var(--accent);
+  }
 }
 .btn-light:active:not(:disabled) {
   background: #cfd2d9;
 }
 .btn-glass:active:not(:disabled) {
   background: rgba(255, 255, 255, 0.36);
+}
+/* Watched and favourite when on: amber, as on the TV and iPhone (the icon
+   fills with currentColor; the check inside stays dark). */
+.btn-glass.btn-on {
+  color: var(--accent);
 }
 /* "Back" at the top left of the title page, under the header. */
 .detail-back {

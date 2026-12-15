@@ -320,6 +320,7 @@ function Title(props: { data: Loaded; /** The quiet reload after a watched chang
             <button
               type="button"
               class="btn btn-glass btn-icon"
+              classList={{ "btn-on": isWatched(item()) }}
               aria-label={isWatched(item()) ? t("browse.markUnwatched") : t("browse.markWatched")}
               title={isWatched(item()) ? t("browse.markUnwatched") : t("browse.markWatched")}
               aria-disabled={watchedAction.busy() !== null}
@@ -330,6 +331,7 @@ function Title(props: { data: Loaded; /** The quiet reload after a watched chang
             <button
               type="button"
               class="btn btn-glass btn-icon"
+              classList={{ "btn-on": favorite() }}
               aria-label={favorite() ? t("detail.favoriteRemove") : t("detail.favoriteAdd")}
               aria-pressed={favorite()}
               onClick={() => void toggleFavorite()}

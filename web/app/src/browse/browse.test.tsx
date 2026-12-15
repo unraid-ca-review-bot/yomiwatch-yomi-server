@@ -158,11 +158,24 @@ describe("detail", () => {
   it("favourite toggle sends PUT then DELETE", async () => {
     const user = userEvent.setup();
     const calls = mountApp("/title/9", server((c) => (c.path === "/api/v1/favorites/9" ? json(204, null) : undefined)));
-    await user.click(await screen.findByRole("button", { name: "Add to favorites" }));
-    await user.click(await screen.findByRole("button", { name: "Remove from favorites" }));
+    const add = await screen.findByRole("button", { name: "Add to favorites" });
+    expect(add.classList.contains("btn-on")).toBe(false);
+    await user.click(add);
+    const remove = await screen.findByRole("button", { name: "Remove from favorites" });
+    // On: amber, as on the TV and iPhone.
+    expect(remove.classList.contains("btn-on")).toBe(true);
+    await user.click(remove);
     await screen.findByRole("button", { name: "Add to favorites" });
     const fav = calls.filter((c) => c.path === "/api/v1/favorites/9").map((c) => c.method);
     expect(fav).toEqual(["PUT", "DELETE"]);
+  });
+
+  it("the watched button of a watched title is on (amber)", async () => {
+    mountApp("/title/50", (c) =>
+      c.path === "/api/v1/items/50" ? item(50, { kind: "movie", title: "Dune", progress: { positionS: 0, durationS: 6000, watched: true } }) : undefined,
+    );
+    const on = await screen.findByRole("button", { name: "Mark as unwatched" });
+    expect(on.classList.contains("btn-on")).toBe(true);
   });
 
   it("an unavailable title shows the message, not an error page", async () => {

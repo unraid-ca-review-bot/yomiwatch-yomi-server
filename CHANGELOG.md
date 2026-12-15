@@ -11,6 +11,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Changes & Improvements
 
+- **Watched and favourite light up in amber in the web app.** On a title's page the watched and favourite buttons now turn amber when they are on, as on the TV and iPhone, instead of white.
 - **A progress bar above Continue watching.** In the web app, a film's or series' page and the big picture on Home now show how far you are, with a bar and the minutes left above the buttons; the button itself just says Continue watching (for a series with the episode), the same everywhere.
 - **Looking for text in the picture barely uses the processor any more.** When the graphics card can decode a video, the background check for text in the picture now lets it do the decoding; for a 4K film that took about 12 processor cores, now hardly any, and the check is twice as fast.
 - **Clearer voices when surround sound is converted to stereo.** In the browser and on iPhone, 5.1 and 7.1 sound is mixed down to stereo with the centre channel, where the voices are, in front, so dialogue no longer gets lost under music and effects.
