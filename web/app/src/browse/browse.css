@@ -201,6 +201,39 @@
   gap: 12px;
   margin-top: 4px;
 }
+/* Above the Continue watching button: how far the viewer is, a bar and the time left. */
+.resume {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+.resume + .banner-actions {
+  margin-top: -4px;
+}
+.resume-bar {
+  width: 200px;
+  max-width: 50vw;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.25);
+  color: var(--accent);
+}
+.resume-bar::-webkit-progress-bar {
+  background: rgba(255, 255, 255, 0.25);
+}
+.resume-bar::-webkit-progress-value {
+  background: var(--accent);
+}
+.resume-bar::-moz-progress-bar {
+  background: var(--accent);
+}
 
 /* Rows and cards */
 .rows {

@@ -5,6 +5,10 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### Changes & Improvements
+
+- **A progress bar above Continue watching.** In the web app, a film's or series' page and the big picture on Home now show how far you are, with a bar and the minutes left above the buttons; the button itself just says Continue watching (for a series with the episode), the same everywhere.
+
 ## [0.12.0] - 2026-12-15
 
 ### Changes & Improvements

@@ -3,7 +3,7 @@
 import { A, useNavigate, useParams } from "@solidjs/router";
 import { createMemo, createSignal, createUniqueId, For, Index, Show, type JSX } from "solid-js";
 import { ApiError } from "@yomiwatch/sdk/api/errors";
-import { backdropPath, displayTitle, hidesSpoilers, minutesLeft, resumeAt, spoilerHidden } from "@yomiwatch/sdk/api/items";
+import { backdropPath, displayTitle, hidesSpoilers, minutesLeft, progressFraction, resumeAt, spoilerHidden } from "@yomiwatch/sdk/api/items";
 import { imageUrl } from "@yomiwatch/sdk/api/images";
 import type { TvApi } from "@yomiwatch/sdk/api/tv";
 import type { Detail, Item, VideoInfo } from "@yomiwatch/sdk/api/types";
@@ -17,6 +17,7 @@ import { backFallback, canGoBack } from "./back";
 import { createLoad, playHref } from "./load";
 import { LoadError } from "./LoadError";
 import { Overview } from "./Overview";
+import { ResumeProgress } from "./ResumeProgress";
 import { TracksPanel } from "./TracksPanel";
 import { CardMenu } from "./CardMenu";
 import { CheckIcon } from "./PosterCard";
@@ -278,6 +279,8 @@ function Title(props: { data: Loaded; /** The quiet reload after a watched chang
             />
           </p>
           <Show when={item().overview}>{(o) => <Overview text={o()} />}</Show>
+          {/* The same item the primary button plays: the movie, or the series' next episode. */}
+          <ResumeProgress progress={isSeries ? next()?.progress : item().progress} />
           <div class="banner-actions">
             <Show
               when={isSeries}
@@ -395,12 +398,7 @@ function Title(props: { data: Loaded; /** The quiet reload after a watched chang
                                   {(s) => <img src={s()} alt="" loading="lazy" decoding="async" />}
                                 </Show>
                                 <Show when={resumeAt(ep().progress) > 0}>
-                                  <progress
-                                    class="bar"
-                                    max={ep().progress!.durationS}
-                                    value={ep().progress!.positionS}
-                                    aria-hidden="true"
-                                  />
+                                  <progress class="bar" max={1} value={progressFraction(ep().progress)} aria-hidden="true" />
                                 </Show>
                                 <Show when={watched()}>
                                   <span class="poster-watched" aria-hidden="true">

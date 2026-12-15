@@ -109,7 +109,6 @@
   "common.retry": "Try again",
   "home.continueWatching": "Continue watching",
   "home.recentlyAdded": "Recently added",
-  "home.continueButton": "Continue ({min} min left)",
   "home.play": "Play",
   "home.moreInfo": "More info",
   "home.empty": "Your server has no titles yet. Add a library in the admin screen.",

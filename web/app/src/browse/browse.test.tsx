@@ -12,6 +12,17 @@ afterEach(() => {
 const episode = (id: number, season: number, n: number, over: Partial<Item> = {}): Item =>
   item(id, { kind: "episode", title: `Episode-${n}`, season, episode: n, seriesTitle: "Rings", parentId: 100 + season, ...over });
 
+/** The progress bar and time left above the buttons in `banner`, or null. */
+function resumeShown(banner: HTMLElement): { fraction: number; text: string } | null {
+  const box = banner.querySelector(".resume");
+  if (!box) return null;
+  const bar = box.querySelector("progress")!;
+  expect(bar.getAttribute("aria-hidden")).toBe("true");
+  // Above the buttons.
+  expect(box.nextElementSibling?.classList.contains("banner-actions")).toBe(true);
+  return { fraction: bar.value / bar.max, text: box.textContent ?? "" };
+}
+
 describe("home", () => {
   it("sends the profile token", async () => {
     const calls = mountApp("/", (c) => (c.path === "/api/v1/home" ? { continueWatching: [], recentlyAdded: [item(1)] } : undefined));
@@ -24,9 +35,18 @@ describe("home", () => {
     mountApp("/", (c) =>
       c.path === "/api/v1/home" ? { continueWatching: [resume, item(6)], recentlyAdded: [item(7)] } : undefined,
     );
-    const link = await screen.findByRole("link", { name: "Continue (24 min left)" });
+    const link = await screen.findByRole("link", { name: "Continue watching" });
     expect(link.getAttribute("href")).toBe("/web/watch/5?t=600");
     expect(screen.getByRole("link", { name: "More info" }).getAttribute("href")).toBe("/web/title/5");
+    // The bar and the time left above the buttons, not in the button.
+    const banner = screen.getByRole("region", { name: "Title 5" });
+    expect(resumeShown(banner)).toEqual({ fraction: 600 / 2040, text: "24 min left" });
+  });
+
+  it("banner without anything to continue plays, with no progress bar", async () => {
+    mountApp("/", (c) => (c.path === "/api/v1/home" ? { continueWatching: [], recentlyAdded: [item(7)] } : undefined));
+    expect((await screen.findByRole("link", { name: "Play" })).getAttribute("href")).toBe("/web/watch/7?t=0");
+    expect(resumeShown(screen.getByRole("region", { name: "Title 7" }))).toBeNull();
   });
 
   it("a 401 unauthorized on home drops the profile session and goes to the profile choice", async () => {
@@ -121,6 +141,8 @@ describe("detail", () => {
     mountApp("/title/9", server());
     const resume = await screen.findByRole("link", { name: "S2 · E3 continue watching" });
     expect(resume.getAttribute("href")).toBe("/web/watch/23?t=300");
+    // The next episode's progress above the buttons.
+    expect(resumeShown(screen.getByRole("region", { name: "Rings" }))).toEqual({ fraction: 0.1, text: "45 min left" });
     // the season of the next episode is open
     expect(screen.getByRole("tab", { name: "Season 2", selected: true })).toBeTruthy();
     const list = await screen.findByRole("list", { name: "Episodes" });
@@ -157,6 +179,19 @@ describe("detail", () => {
     const link = await screen.findByRole("link", { name: "Continue watching" });
     expect(link.getAttribute("href")).toBe("/web/watch/4?t=90");
     expect(screen.getByRole("link", { name: "Play from start" }).getAttribute("href")).toBe("/web/watch/4?t=0");
+    expect(resumeShown(screen.getByRole("region", { name: "Title 4" }))).toEqual({ fraction: 90.7 / 3600, text: "59 min left" });
+  });
+
+  it("a movie not started plays, with no progress bar", async () => {
+    mountApp("/title/4", (c) => (c.path === "/api/v1/items/4" ? { ...item(4), durationS: 3600 } : undefined));
+    expect((await screen.findByRole("link", { name: "Play" })).getAttribute("href")).toBe("/web/watch/4?t=0");
+    expect(resumeShown(screen.getByRole("region", { name: "Title 4" }))).toBeNull();
+  });
+
+  it("a series whose next episode has not started shows no progress bar", async () => {
+    mountApp("/title/9", (c) => (c.path === "/api/v1/items/9" ? { ...series, nextEpisode: episode(24, 2, 4) } : server()(c)));
+    await screen.findByRole("link", { name: "Play S2 · E4" });
+    expect(resumeShown(screen.getByRole("region", { name: "Rings" }))).toBeNull();
   });
 
   it("shows quality and age badges in the meta line", async () => {

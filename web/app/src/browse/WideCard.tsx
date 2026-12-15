@@ -1,6 +1,6 @@
 import { A } from "@solidjs/router";
 import { createSignal, Show, type JSX } from "solid-js";
-import { displayTitle, minutesLeft, resumeAt } from "@yomiwatch/sdk/api/items";
+import { displayTitle, minutesLeft, progressFraction, resumeAt } from "@yomiwatch/sdk/api/items";
 import { imageUrl } from "@yomiwatch/sdk/api/images";
 import type { Item } from "@yomiwatch/sdk/api/types";
 import { t } from "../i18n";
@@ -50,7 +50,7 @@ export function WideCard(props: { item: Item; fresh?: boolean }): JSX.Element {
             </svg>
           </span>
           <Show when={item().progress?.durationS}>
-            <progress class="bar" max={item().progress!.durationS} value={item().progress!.positionS} aria-hidden="true" />
+            <progress class="bar" max={1} value={progressFraction(item().progress)} aria-hidden="true" />
           </Show>
         </span>
         <span class="wide-text">
