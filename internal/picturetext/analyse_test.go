@@ -45,7 +45,7 @@ func TestAnalyseReadsFrames(t *testing.T) {
 
 func TestFFmpegArgs(t *testing.T) {
 	s := strings.Join(ffmpegArgs("/v.mkv", ""), " ")
-	for _, want := range []string{"-map 0:V:0", "-fps_mode passthrough", "-f rawvideo"} {
+	for _, want := range []string{"-threads 2 -filter_threads 1 -i /v.mkv", "-map 0:V:0", "-fps_mode passthrough", "-f rawvideo"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("args %q lack %q", s, want)
 		}

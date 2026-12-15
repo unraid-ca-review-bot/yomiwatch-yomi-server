@@ -27,9 +27,12 @@ const (
 // first frame when the video starts after the other streams: frame i is at
 // the video's own start + i*StepMs. With device (a VAAPI render node) the
 // GPU decodes and scales and only the two frames a second that are kept
-// go to the CPU: decoding a 4K film in software kept 11 cores busy.
+// go to the CPU. In software the decoder gets 2 threads: without a limit a
+// 4K film kept about 12 cores busy for half an hour (98 films in an
+// afternoon averaged 9 cores); with 2 it still runs at 2.8x realtime (4K
+// HEVC) to 17x (1080p H.264), with a third less CPU time in all.
 func ffmpegArgs(path, device string) []string {
-	args := []string{"-v", "error", "-nostdin"}
+	args := []string{"-v", "error", "-nostdin", "-threads", "2", "-filter_threads", "1"}
 	vf := fmt.Sprintf("fps=2,crop=iw:ih*0.3:0:ih*0.7,scale=%d:%d,format=gray", FrameW, FrameH)
 	if device != "" {
 		args = append(args, "-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi")
