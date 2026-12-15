@@ -3,6 +3,7 @@ package hw
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -13,6 +14,8 @@ type fake struct {
 	encoders, filters string
 	// trial output per encoder; missing = trial fails
 	trials map[string]string
+	// decodes: the samples (decode keys) the GPU decodes
+	decodes []string
 }
 
 func (f fake) run(_ context.Context, _ string, args ...string) ([]byte, error) {
@@ -22,6 +25,15 @@ func (f fake) run(_ context.Context, _ string, args ...string) ([]byte, error) {
 		return []byte(f.encoders), nil
 	case strings.Contains(j, "-filters"):
 		return []byte(f.filters), nil
+	case strings.Contains(j, "testsrc2=size=1280x720"): // a decode sample
+		return nil, nil
+	case strings.Contains(j, "-hwaccel vaapi"):
+		for _, k := range f.decodes {
+			if strings.Contains(j, "/"+k+".mkv ") {
+				return nil, nil
+			}
+		}
+		return []byte("error"), errors.New("exit status 1")
 	}
 	// A key "LP:<encoder>" is the trial with -low_power 1; a plain key only
 	// the trial without it.
@@ -98,7 +110,7 @@ func TestSaveLoad(t *testing.T) {
 	if _, ok, err := Load(ctx, d); ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	want := Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, Tonemap: true, Speed4K: 2.3}
+	want := Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, Tonemap: true, Speed4K: 2.3, Decode: []string{"h264", "hevc"}}
 	if err := Save(ctx, d, want); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +118,7 @@ func TestSaveLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, ok, err := Load(ctx, d)
-	if err != nil || !ok || got != want {
+	if err != nil || !ok || !reflect.DeepEqual(got, want) {
 		t.Fatal(got, ok, err)
 	}
 }
@@ -154,6 +166,28 @@ func TestLowPower(t *testing.T) {
 	// nvenc has no low-power mode: not tried.
 	h = detect(fake{encoders: allEnc, trials: map[string]string{"h264_nvenc": "x", "LP:h264_nvenc": "x"}}, false)
 	if h.Kind != "nvenc" || h.LowPowerH264 {
+		t.Fatalf("%+v", h)
+	}
+}
+
+// Which codecs the GPU decodes is tried with a small sample per codec made
+// by a software encoder (only those ffmpeg has); VAAPI only.
+func TestDecodeOnGPU(t *testing.T) {
+	enc := allEnc + " V libsvtav1\n V libvpx-vp9\n"
+	h := detect(fake{encoders: enc, trials: map[string]string{"h264_vaapi": "x", "hevc_vaapi": "x"},
+		decodes: []string{"h264", "hevc", "hevc-main10", "av1"}}, true)
+	if h.Kind != "vaapi" || strings.Join(h.Decode, ",") != "h264,hevc,hevc-main10,av1" {
+		t.Fatalf("%+v", h)
+	}
+	// Without the software encoder for a sample, that codec is not tried.
+	h = detect(fake{encoders: " V h264_vaapi\n V libx264\n", trials: map[string]string{"h264_vaapi": "x"},
+		decodes: []string{"h264", "hevc"}}, true)
+	if strings.Join(h.Decode, ",") != "h264" {
+		t.Fatalf("%+v", h)
+	}
+	// Not for another kind.
+	h = detect(fake{encoders: enc, trials: map[string]string{"h264_nvenc": "x"}, decodes: []string{"h264"}}, false)
+	if h.Kind != "nvenc" || len(h.Decode) != 0 {
 		t.Fatalf("%+v", h)
 	}
 }

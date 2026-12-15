@@ -8,7 +8,9 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,53 @@ type Hardware struct {
 	LowPowerH264 bool    `json:"lowPowerH264"`
 	LowPowerHEVC bool    `json:"lowPowerHEVC"`
 	Speed4K      float64 `json:"speed4K"` // x realtime, 0 = unknown; the encoder Yomi uses
+	// Decode lists what the GPU decodes (VAAPI only): "h264", "hevc",
+	// "hevc-main10", "vp9", "av1" (play's video keys), each tried with a
+	// small sample.
+	Decode []string `json:"decode,omitempty"`
+}
+
+// Decodes reports whether the GPU decodes key (see Decode).
+func (h Hardware) Decodes(key string) bool { return slices.Contains(h.Decode, key) }
+
+// decodeSamples are the samples the decode test makes, with the software
+// encoder for each.
+var decodeSamples = []struct {
+	key, enc string
+	args     []string
+}{
+	{"h264", "libx264", []string{"-pix_fmt", "yuv420p"}},
+	{"hevc", "libx265", []string{"-pix_fmt", "yuv420p", "-x265-params", "log-level=error"}},
+	{"hevc-main10", "libx265", []string{"-pix_fmt", "yuv420p10le", "-x265-params", "log-level=error"}},
+	{"vp9", "libvpx-vp9", []string{"-pix_fmt", "yuv420p"}},
+	{"av1", "libsvtav1", []string{"-pix_fmt", "yuv420p"}},
+}
+
+// detectDecode tries which samples VAAPI decodes. -hwaccel alone falls back
+// to software for a codec the GPU cannot do; hwdownload only takes frames
+// from the GPU, so the trial fails then.
+func detectDecode(probe func(args ...string) ([]byte, error), encoders, device string) []string {
+	dir, err := os.MkdirTemp("", "yomi-hwdecode-")
+	if err != nil {
+		return nil
+	}
+	defer os.RemoveAll(dir)
+	var out []string
+	for _, s := range decodeSamples {
+		if !strings.Contains(encoders, " "+s.enc) {
+			continue
+		}
+		sample := filepath.Join(dir, s.key+".mkv")
+		args := append([]string{"-hide_banner", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=0.5"}, s.args...)
+		if _, err := probe(append(args, "-c:v", s.enc, "-y", sample)...); err != nil {
+			continue
+		}
+		if _, err := probe("-hide_banner", "-v", "error", "-hwaccel", "vaapi", "-hwaccel_device", device,
+			"-hwaccel_output_format", "vaapi", "-i", sample, "-vf", "hwdownload,format=nv12|p010", "-f", "null", "-"); err == nil {
+			out = append(out, s.key)
+		}
+	}
+	return out
 }
 
 // Runner runs a command and returns combined stdout/stderr.
@@ -133,6 +182,9 @@ func Detect(ctx context.Context, ffmpeg string, run Runner, opts ...Options) Har
 			if lp, err := trial(c.initArgs, c.h264, "-low_power", "1"); err == nil {
 				h.LowPowerH264, h.Speed4K = true, parseSpeed(string(lp))
 			}
+		}
+		if c.kind == "vaapi" {
+			h.Decode = detectDecode(probe, encoders, renderDevice)
 		}
 		if strings.Contains(encoders, c.hevc) {
 			_, herr := trial(c.initArgs, c.hevc)
