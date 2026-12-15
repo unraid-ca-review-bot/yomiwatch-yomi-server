@@ -116,7 +116,11 @@ func BuildArgs(path string, d Decision, startS float64, hwInfo hw.Hardware, outD
 			if hevc {
 				enc = "hevc_" + hwInfo.Kind
 			}
-			a = append(a, "-c:v", enc, "-b:v", bitrate)
+			a = append(a, "-c:v", enc)
+			if (hevc && hwInfo.LowPowerHEVC) || (!hevc && hwInfo.LowPowerH264) {
+				a = append(a, "-low_power", "1")
+			}
+			a = append(a, "-b:v", bitrate)
 			a = append(a, capArgs...)
 			if hwInfo.Kind == "qsv" {
 				a = append(a, "-forced_idr", "1")

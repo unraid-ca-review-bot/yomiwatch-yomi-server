@@ -23,7 +23,14 @@ func (f fake) run(_ context.Context, _ string, args ...string) ([]byte, error) {
 	case strings.Contains(j, "-filters"):
 		return []byte(f.filters), nil
 	}
-	for enc, out := range f.trials {
+	// A key "LP:<encoder>" is the trial with -low_power 1; a plain key only
+	// the trial without it.
+	lp := strings.Contains(j, "-low_power 1")
+	for key, out := range f.trials {
+		enc, isLP := strings.CutPrefix(key, "LP:")
+		if isLP != lp {
+			continue
+		}
 		if strings.Contains(j, "-c:v "+enc+" ") || strings.HasSuffix(j, "-c:v "+enc+" -f null -") {
 			return []byte(out), nil
 		}
@@ -127,5 +134,26 @@ func TestTonemapX(t *testing.T) {
 	}
 	if h := detect(fake{encoders: allEnc, filters: " tonemap_vaapi\n tonemap\n", trials: trials}, true); h.TonemapX {
 		t.Errorf("without tonemapx: %+v", h)
+	}
+}
+
+// Intel's low-power encoders (VDENC) are used when their trial works: per
+// codec, and the speed is the low-power one.
+func TestLowPower(t *testing.T) {
+	h := detect(fake{encoders: allEnc, trials: map[string]string{
+		"h264_vaapi": "speed=1.3x", "LP:h264_vaapi": "speed=1.8x",
+		"hevc_vaapi": "speed=1x", // no low-power HEVC
+	}}, true)
+	if h.Kind != "vaapi" || !h.LowPowerH264 || h.LowPowerHEVC || !h.HEVC || h.Speed4K != 1.8 {
+		t.Fatalf("%+v", h)
+	}
+	h = detect(fake{encoders: allEnc, trials: map[string]string{"h264_vaapi": "speed=1.3x", "hevc_vaapi": "x", "LP:hevc_vaapi": "x"}}, true)
+	if h.LowPowerH264 || !h.LowPowerHEVC || h.Speed4K != 1.3 {
+		t.Fatalf("%+v", h)
+	}
+	// nvenc has no low-power mode: not tried.
+	h = detect(fake{encoders: allEnc, trials: map[string]string{"h264_nvenc": "x", "LP:h264_nvenc": "x"}}, false)
+	if h.Kind != "nvenc" || h.LowPowerH264 {
+		t.Fatalf("%+v", h)
 	}
 }
