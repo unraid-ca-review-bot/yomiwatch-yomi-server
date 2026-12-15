@@ -17,6 +17,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Changes & Improvements
 
+- **Faster video conversion on Intel graphics, with far less processor load.** When the hardware test finds Intel's low-power encoder working, Yomi now uses it (4K converts about a third faster). Videos the graphics card can decode are now also decoded there, so converting a normal (SDR) video, or an HDR video for a slower connection, takes a fraction of the processor time it used to; if that fails for a file, Yomi decodes it on the processor as before.
 - **Playback problems expire after 30 days.** A TV or browser that had trouble playing some titles got a lighter way to play them for good; 30 days after the last problem Yomi now tries the best way again by itself. Reset in Admin → Devices still does it at once.
 - **Reset a browser's playback problems.** A browser that had trouble playing some titles kept getting them converted, and there was no way to undo that; Admin → Devices now lists such browsers under Browsers with playback problems, with Reset, like a TV.
 - **Sync subtitles also checks downloaded subtitles again.** Until now it only checked the subtitle files next to the video and downloads not checked yet; a downloaded subtitle that was synced before is now aligned again too (Admin → Movies or Series → a title → Sync subtitles).

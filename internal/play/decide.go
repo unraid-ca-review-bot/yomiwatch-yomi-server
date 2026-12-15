@@ -70,6 +70,8 @@ type Decision struct {
 
 	// Properties of the source, for BuildArgs (tone mapping, scaling, hvc1 tag).
 	SourceVideoCodec    string // probe.Video.Codec
+	SourceVideoProfile  string // probe.Video.Profile
+	SourceBitDepth      int    // probe.Video.BitDepth
 	SourceHDR           string // "", "hdr10", "hlg", "dv", "dv-hdr10"
 	SourceWidth         int
 	SourceHeight        int
@@ -81,6 +83,10 @@ type Decision struct {
 	VideoKbps           int // video bitrate in kbit/s; 0 = today's defaults
 	BoxWidth, BoxHeight int // box the video is scaled into; 0 = no box
 	OutHeight           int // height after scaling into the box; set only when VideoKbps > 0
+
+	// NoGPUDecode: decode on the CPU even when the GPU could (set by the
+	// server after a start with GPU decoding failed).
+	NoGPUDecode bool
 }
 
 // VideoKey is what a device or the GPU has to decode for v: "hevc-main10"
@@ -170,7 +176,8 @@ func IsTextSubtitle(codec string) bool {
 // Decide determines how a file is played.
 func Decide(info probe.Info, caps Capabilities, req Request, failures []string) Decision {
 	d := Decision{AudioIndex: -1, SubtitleIndex: -1,
-		SourceVideoCodec: info.Video.Codec, SourceHDR: info.Video.HDR, SourceWidth: info.Video.Width,
+		SourceVideoCodec: info.Video.Codec, SourceVideoProfile: info.Video.Profile, SourceBitDepth: info.Video.BitDepth,
+		SourceHDR: info.Video.HDR, SourceWidth: info.Video.Width,
 		SourceHeight: info.Video.Height, SourceVideoKbps: info.Video.BitRate / 1000}
 	if d.SourceVideoKbps == 0 {
 		d.SourceVideoKbps = info.BitRate / 1000 // the whole file: a little high, only ever capped

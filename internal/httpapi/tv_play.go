@@ -288,6 +288,13 @@ func (a *API) startPlay(w http.ResponseWriter, r *http.Request) {
 	s, err := a.startReady(ctx, file.Path, d, body.StartSeconds, hwInfo)
 	var nr notReadyError
 	var timeout readyTimeoutError
+	if errors.As(err, &nr) && play.GPUDecodes(d, hwInfo) {
+		// Decoding on the GPU failed for this file: the same step once more
+		// with the CPU decoding. Not a failure of the device.
+		a.log.Warn("decoding on the GPU failed; decoding on the CPU", "item", body.ItemID, "err", nr.err)
+		d.NoGPUDecode = true
+		s, err = a.startReady(ctx, file.Path, d, body.StartSeconds, hwInfo)
+	}
 	if errors.As(err, &nr) {
 		a.log.Warn("starting playback failed", "item", body.ItemID, "method", d.Method, "err", nr.err)
 		// ffmpeg failed on the server: one new attempt with the next heavier
@@ -296,6 +303,7 @@ func (a *API) startPlay(w http.ResponseWriter, r *http.Request) {
 		// is to blame and nothing is remembered.
 		if sig := serverFailureSignature(d, file.Info); sig != "" {
 			d2 := play.Decide(file.Info, caps, req, append(slices.Clone(failures), sig))
+			d2.NoGPUDecode = d.NoGPUDecode
 			if d2.Method != d.Method || d2.VideoCodec != d.VideoCodec || d2.AudioCodec != d.AudioCodec {
 				if d2.Method == "video" && !transcodeVideo {
 					err = errTranscodingOff

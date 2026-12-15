@@ -24,6 +24,8 @@ func args(parts ...[]string) []string { return slices.Concat(parts...) }
 func TestBuildArgs(t *testing.T) {
 	cpu := hw.Hardware{Kind: "cpu"}
 	vaapi := hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Tonemap: true}
+	vaapiD := hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Tonemap: true, TonemapX: true, Decode: []string{"h264", "hevc", "hevc-main10"}}
+	gpuIn := []string{"-init_hw_device", "vaapi=va:/dev/dri/renderD128", "-filter_hw_device", "va", "-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi"}
 	vaapiX := hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Tonemap: true, TonemapX: true}
 	pre := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y"}
 	out := hlsOut("/t/s")
@@ -139,6 +141,37 @@ func TestBuildArgs(t *testing.T) {
 			0, vaapi,
 			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "format=nv12,hwupload",
 				"-c:v", "hevc_vaapi", "-b:v", "20M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
+		{"gpu decode: sdr stays on the gpu",
+			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "h264", SourceVideoProfile: "High", SourceBitDepth: 8, SourceWidth: 1920},
+			0, vaapiD,
+			args(pre, gpuIn, []string{"-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "scale_vaapi=format=nv12",
+				"-c:v", "hevc_vaapi", "-b:v", "8M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
+		{"gpu decode: sdr scaled into the box on the gpu",
+			Decision{Method: "video", VideoCodec: "h264", VideoKbps: 4000, BoxWidth: 1280, BoxHeight: 720, AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "hevc", SourceVideoProfile: "Main", SourceBitDepth: 8, SourceWidth: 1920, SourceHeight: 1080},
+			0, vaapiD,
+			args(pre, gpuIn, []string{"-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "scale_vaapi=w=1280:h=720:force_original_aspect_ratio=decrease:force_divisible_by=2:format=nv12",
+				"-c:v", "h264_vaapi", "-b:v", "4000k", "-maxrate", "4000k", "-bufsize", "8000k", "-force_key_frames", keyframes, "-c:a", "copy"}, out)},
+		{"gpu decode: hdr10 scaled on the gpu, tone mapped with tonemapx",
+			Decision{Method: "video", VideoCodec: "h264", VideoKbps: 4000, BoxWidth: 1280, BoxHeight: 720, AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "hevc", SourceVideoProfile: "Main 10", SourceBitDepth: 10, SourceHDR: "hdr10", SourceWidth: 3840, SourceHeight: 2160},
+			0, vaapiD,
+			args(pre, gpuIn, []string{"-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "scale_vaapi=w=1280:h=720:force_original_aspect_ratio=decrease:force_divisible_by=2:format=p010,hwdownload,format=p010," + tonemapXWant + "nv12,hwupload",
+				"-c:v", "h264_vaapi", "-b:v", "4000k", "-maxrate", "4000k", "-bufsize", "8000k", "-force_key_frames", keyframes, "-c:a", "copy"}, out)},
+		{"no gpu decode: hdr10 at full size (downloading 4K is slower than decoding on the cpu)",
+			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "hevc", SourceVideoProfile: "Main 10", SourceBitDepth: 10, SourceHDR: "hdr10", SourceWidth: 3840},
+			0, vaapiD,
+			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1",
+				"-vf", tonemapXWant + "nv12,format=nv12,hwupload",
+				"-c:v", "hevc_vaapi", "-b:v", "20M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
+		{"no gpu decode: 10-bit h264 (gpus do not decode it)",
+			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "h264", SourceVideoProfile: "High 10", SourceBitDepth: 10, SourceWidth: 1920},
+			0, vaapiD,
+			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "format=nv12,hwupload",
+				"-c:v", "hevc_vaapi", "-b:v", "8M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
+		{"no gpu decode: after it failed (NoGPUDecode)",
+			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "h264", SourceVideoProfile: "High", SourceBitDepth: 8, SourceWidth: 1920, NoGPUDecode: true},
+			0, vaapiD,
+			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "format=nv12,hwupload",
+				"-c:v", "hevc_vaapi", "-b:v", "8M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
 		{"qsv h264",
 			Decision{Method: "video", VideoCodec: "h264", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "av1", SourceWidth: 1920},
 			0, hw.Hardware{Kind: "qsv", Device: "/dev/dri/renderD128", H264: true},

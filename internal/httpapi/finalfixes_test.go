@@ -378,3 +378,32 @@ func TestAdminDevicesFailureSummary(t *testing.T) {
 		t.Fatalf("per-device failures = %v", list)
 	}
 }
+
+const probeAV1 = `{"format":{"format_name":"matroska,webm","duration":"6000.0","bit_rate":"5000000"},
+"streams":[{"index":0,"codec_type":"video","codec_name":"av1","profile":"Main","width":1920,"height":1080,"pix_fmt":"yuv420p","r_frame_rate":"24/1"},
+{"index":1,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"language":"nld"},"disposition":{"default":1}}]}`
+
+// When ffmpeg fails to start while the GPU decodes, the same step is tried
+// once more with decoding on the CPU; that is no failure of the device.
+func TestPlayRetriesWithoutGPUDecode(t *testing.T) {
+	e := newEnv(t, func(c *Config) {
+		c.Hardware = hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Decode: []string{"av1"}}
+	})
+	_, sesTok, _ := e.tvSession()
+	item, _ := e.movie("Alpha", probeAV1, "")
+	e.player.readyErrs = []error{errors.New("ffmpeg: vaapi decode failed")}
+	p := e.play(sesTok, item, 0)
+	if n := e.player.startCount(); n != 2 {
+		t.Fatalf("starts = %d, want 2", n)
+	}
+	first, second := e.player.calls[0].d, e.player.calls[1].d
+	if first.Method != "video" || first.NoGPUDecode || second.Method != "video" || !second.NoGPUDecode || second.VideoCodec != first.VideoCodec {
+		t.Fatalf("first %+v\nsecond %+v", first, second)
+	}
+	if p.Decision.Method != "video" {
+		t.Fatalf("response = %+v", p)
+	}
+	if got := failureCounts(t, e); len(got) != 0 {
+		t.Fatalf("failure signatures = %v, want none", got)
+	}
+}

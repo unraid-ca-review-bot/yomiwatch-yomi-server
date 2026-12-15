@@ -3,6 +3,7 @@ package play
 import (
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,11 +38,15 @@ const (
 func BuildArgs(path string, d Decision, startS float64, hwInfo hw.Hardware, outDir string) []string {
 	a := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y"}
 	transcode := !d.VideoCopy
+	gpu := GPUDecodes(d, hwInfo)
 	if transcode {
-		switch hwInfo.Kind {
-		case "vaapi":
+		switch {
+		case gpu:
+			a = append(a, "-init_hw_device", "vaapi=va:"+hwInfo.Device, "-filter_hw_device", "va",
+				"-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi")
+		case hwInfo.Kind == "vaapi":
 			a = append(a, "-vaapi_device", hwInfo.Device)
-		case "qsv":
+		case hwInfo.Kind == "qsv":
 			a = append(a, "-init_hw_device", "qsv=hw", "-filter_hw_device", "hw")
 		}
 	}
@@ -65,7 +70,10 @@ func BuildArgs(path string, d Decision, startS float64, hwInfo hw.Hardware, outD
 	// first and only then is the subtitle overlaid, so it is not treated as PQ.
 	burnIn := transcode && d.Subtitle == "burnIn" && d.SubtitleIndex >= 0
 	var pre, post string
-	if transcode {
+	switch {
+	case gpu:
+		post = gpuFilter(d)
+	case transcode:
 		pre, post = videoFilter(d, hwInfo, burnIn)
 	}
 	if burnIn {
@@ -297,4 +305,72 @@ func sourceBitrate(d Decision) string {
 		return strconv.Itoa(capK/1000) + "M"
 	}
 	return strconv.Itoa(max(k, 1500)) + "k"
+}
+
+// scaledIntoBox reports whether a limited session scales the video down.
+func scaledIntoBox(d Decision) bool {
+	return d.VideoKbps > 0 && d.BoxWidth > 0 && d.BoxHeight > 0 && (d.SourceWidth > d.BoxWidth || d.SourceHeight > d.BoxHeight)
+}
+
+// GPUDecodes reports whether a video transcode decodes on the GPU (VAAPI,
+// as Jellyfin does): when the hardware test found the GPU decodes the
+// codec, the profile is one GPUs decode (not 10-bit H.264 or HEVC 4:4:4),
+// no subtitle is burned in and the frames can stay on the GPU. SDR stays
+// there entirely; HDR10 only when it is scaled down first, because taking
+// 4K frames off the GPU for tonemapx was slower than decoding on the CPU
+// (0.64x against 1.34x realtime on a UHD 770). Not after it failed
+// (NoGPUDecode).
+func GPUDecodes(d Decision, h hw.Hardware) bool {
+	if d.VideoCopy || d.NoGPUDecode || h.Kind != "vaapi" || (d.Subtitle == "burnIn" && d.SubtitleIndex >= 0) {
+		return false
+	}
+	key := d.SourceVideoCodec
+	switch d.SourceVideoCodec {
+	case "h264":
+		if d.SourceBitDepth > 8 || !slices.Contains([]string{"", "Baseline", "Constrained Baseline", "Main", "High"}, d.SourceVideoProfile) {
+			return false
+		}
+	case "hevc":
+		if !slices.Contains([]string{"Main", "Main 10"}, d.SourceVideoProfile) {
+			return false
+		}
+		if d.SourceVideoProfile == "Main 10" || d.SourceBitDepth >= 10 {
+			key = "hevc-main10"
+		}
+	case "vp9":
+		if !slices.Contains([]string{"", "Profile 0", "Profile 2"}, d.SourceVideoProfile) {
+			return false
+		}
+	case "av1":
+		if !slices.Contains([]string{"", "Main"}, d.SourceVideoProfile) {
+			return false
+		}
+	default:
+		return false
+	}
+	if !h.Decodes(key) {
+		return false
+	}
+	switch d.SourceHDR {
+	case "":
+		return true
+	case "hdr10":
+		return h.TonemapX && scaledIntoBox(d)
+	}
+	return false // HLG and Dolby Vision keep the CPU path
+}
+
+// gpuFilter is the -vf of a transcode that decodes on the GPU (see
+// GPUDecodes): scaling there, and for HDR10 tonemapx after downloading the
+// scaled frames.
+func gpuFilter(d Decision) string {
+	scale := "scale_vaapi="
+	if scaledIntoBox(d) {
+		scale += "w=" + strconv.Itoa(d.BoxWidth) + ":h=" + strconv.Itoa(d.BoxHeight) +
+			":force_original_aspect_ratio=decrease:force_divisible_by=2:"
+	}
+	if d.SourceHDR == "" {
+		return scale + "format=nv12"
+	}
+	return scale + "format=p010,hwdownload,format=p010," + tonemapX + "nv12,hwupload"
 }
