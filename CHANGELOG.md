@@ -5,6 +5,8 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-15
+
 ### Changes & Improvements
 
 - **Playback problems expire after 30 days.** A TV or browser that had trouble playing some titles got a lighter way to play them for good; 30 days after the last problem Yomi now tries the best way again by itself. Reset in Admin → Devices still does it at once.
