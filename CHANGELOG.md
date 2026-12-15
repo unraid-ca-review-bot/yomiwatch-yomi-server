@@ -5,6 +5,8 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-15
+
 ### New Features
 
 - **The log is kept in a file per day.** Yomi now also writes its log to the `logs` folder of its data folder (Unraid: `/mnt/user/appdata/yomi/logs`), one file per day, and keeps the last 7 days, so it can still be read after an update or a restart.
