@@ -41,6 +41,9 @@ func BuildArgs(path string, d Decision, startS float64, hwInfo hw.Hardware, outD
 	gpu := GPUDecodes(d, hwInfo)
 	if transcode {
 		switch {
+		case gpu && openCLToneMap(d, hwInfo):
+			a = append(a, "-init_hw_device", "vaapi=va:"+hwInfo.Device, "-init_hw_device", "opencl=ocl@va", "-filter_hw_device", "ocl",
+				"-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi")
 		case gpu:
 			a = append(a, "-init_hw_device", "vaapi=va:"+hwInfo.Device, "-filter_hw_device", "va",
 				"-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi")
@@ -72,7 +75,7 @@ func BuildArgs(path string, d Decision, startS float64, hwInfo hw.Hardware, outD
 	var pre, post string
 	switch {
 	case gpu:
-		post = gpuFilter(d)
+		post = gpuFilter(d, hwInfo)
 	case transcode:
 		pre, post = videoFilter(d, hwInfo, burnIn)
 	}
@@ -316,10 +319,11 @@ func scaledIntoBox(d Decision) bool {
 // as Jellyfin does): when the hardware test found the GPU decodes the
 // codec, the profile is one GPUs decode (not 10-bit H.264 or HEVC 4:4:4),
 // no subtitle is burned in and the frames can stay on the GPU. SDR stays
-// there entirely; HDR10 only when it is scaled down first, because taking
-// 4K frames off the GPU for tonemapx was slower than decoding on the CPU
-// (0.64x against 1.34x realtime on a UHD 770). Not after it failed
-// (NoGPUDecode).
+// there entirely, and HDR10 too with OpenCL (tonemap_opencl: 4K HDR to
+// HEVC at 4.07x realtime and 3.8 s CPU per 30 s on a UHD 770). Without it
+// HDR10 only when it is scaled down first, because taking 4K frames off
+// the GPU for tonemapx was slower than decoding on the CPU (0.64x against
+// 1.34x realtime). Not after it failed (NoGPUDecode).
 func GPUDecodes(d Decision, h hw.Hardware) bool {
 	if d.VideoCopy || d.NoGPUDecode || h.Kind != "vaapi" || (d.Subtitle == "burnIn" && d.SubtitleIndex >= 0) {
 		return false
@@ -355,22 +359,40 @@ func GPUDecodes(d Decision, h hw.Hardware) bool {
 	case "":
 		return true
 	case "hdr10":
-		return h.TonemapX && scaledIntoBox(d)
+		return h.OpenCL || (h.TonemapX && scaledIntoBox(d))
 	}
 	return false // HLG and Dolby Vision keep the CPU path
 }
 
+// openCLToneMap reports whether a GPU-decoded transcode tone maps with
+// OpenCL (HDR10 and the hardware test found it works).
+func openCLToneMap(d Decision, h hw.Hardware) bool { return d.SourceHDR == "hdr10" && h.OpenCL }
+
+// tonemapOpenCL tone maps VAAPI frames on the GPU (as Jellyfin does on
+// Intel) and hands them back to the VAAPI encoder.
+const tonemapOpenCL = "hwmap=derive_device=opencl,tonemap_opencl=tonemap=bt2390:desat=0:peak=100:format=nv12:t=bt709:m=bt709:p=bt709," +
+	"hwmap=derive_device=vaapi:reverse=1:extra_hw_frames=16"
+
 // gpuFilter is the -vf of a transcode that decodes on the GPU (see
-// GPUDecodes): scaling there, and for HDR10 tonemapx after downloading the
-// scaled frames.
-func gpuFilter(d Decision) string {
-	scale := "scale_vaapi="
+// GPUDecodes): scaling there, and for HDR10 tone mapping with OpenCL, or
+// else tonemapx after downloading the scaled frames.
+func gpuFilter(d Decision, h hw.Hardware) string {
+	var scale string
 	if scaledIntoBox(d) {
-		scale += "w=" + strconv.Itoa(d.BoxWidth) + ":h=" + strconv.Itoa(d.BoxHeight) +
+		scale = "scale_vaapi=w=" + strconv.Itoa(d.BoxWidth) + ":h=" + strconv.Itoa(d.BoxHeight) +
 			":force_original_aspect_ratio=decrease:force_divisible_by=2:"
 	}
-	if d.SourceHDR == "" {
+	switch {
+	case d.SourceHDR == "":
+		if scale == "" {
+			scale = "scale_vaapi="
+		}
 		return scale + "format=nv12"
+	case openCLToneMap(d, h):
+		if scale != "" {
+			return scale + "format=p010," + tonemapOpenCL
+		}
+		return tonemapOpenCL
 	}
 	return scale + "format=p010,hwdownload,format=p010," + tonemapX + "nv12,hwupload"
 }

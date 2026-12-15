@@ -16,6 +16,7 @@ type fake struct {
 	trials map[string]string
 	// decodes: the samples (decode keys) the GPU decodes
 	decodes []string
+	openCL  bool // the OpenCL tone mapping trial works
 }
 
 func (f fake) run(_ context.Context, _ string, args ...string) ([]byte, error) {
@@ -25,6 +26,11 @@ func (f fake) run(_ context.Context, _ string, args ...string) ([]byte, error) {
 		return []byte(f.encoders), nil
 	case strings.Contains(j, "-filters"):
 		return []byte(f.filters), nil
+	case strings.Contains(j, "tonemap_opencl"):
+		if f.openCL {
+			return nil, nil
+		}
+		return []byte("No such device"), errors.New("exit status 1")
 	case strings.Contains(j, "testsrc2=size=1280x720"): // a decode sample
 		return nil, nil
 	case strings.Contains(j, "-hwaccel vaapi"):
@@ -189,5 +195,20 @@ func TestDecodeOnGPU(t *testing.T) {
 	h = detect(fake{encoders: enc, trials: map[string]string{"h264_nvenc": "x"}, decodes: []string{"h264"}}, false)
 	if h.Kind != "nvenc" || len(h.Decode) != 0 {
 		t.Fatalf("%+v", h)
+	}
+}
+
+// OpenCL tone mapping is tried on VAAPI: GPU upload, tonemap_opencl and back
+// to the encoder, as a transcode does it.
+func TestOpenCL(t *testing.T) {
+	trials := map[string]string{"h264_vaapi": "x"}
+	if h := detect(fake{encoders: allEnc, trials: trials, openCL: true}, true); !h.OpenCL {
+		t.Errorf("with OpenCL: %+v", h)
+	}
+	if h := detect(fake{encoders: allEnc, trials: trials}, true); h.OpenCL {
+		t.Errorf("without: %+v", h)
+	}
+	if h := detect(fake{encoders: allEnc, trials: map[string]string{"h264_nvenc": "x"}, openCL: true}, false); h.OpenCL {
+		t.Errorf("nvenc: %+v", h)
 	}
 }

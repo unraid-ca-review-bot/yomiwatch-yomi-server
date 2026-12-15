@@ -445,7 +445,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 			return
 		}
 		log.Info("hardware", "kind", hardware.Kind, "device", hardware.Device, "h264", hardware.H264,
-			"hevc", hardware.HEVC, "tonemap", hardware.Tonemap, "tonemapX", hardware.TonemapX, "lowPowerH264", hardware.LowPowerH264, "lowPowerHEVC", hardware.LowPowerHEVC, "decode", hardware.Decode, "speed4K", hardware.Speed4K)
+			"hevc", hardware.HEVC, "tonemap", hardware.Tonemap, "tonemapX", hardware.TonemapX, "lowPowerH264", hardware.LowPowerH264, "lowPowerHEVC", hardware.LowPowerHEVC, "decode", hardware.Decode, "openCL", hardware.OpenCL, "speed4K", hardware.Speed4K)
 	})
 
 	// One-off work after an upgrade, in the background so it never delays

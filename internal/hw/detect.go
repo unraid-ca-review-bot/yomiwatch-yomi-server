@@ -43,6 +43,22 @@ type Hardware struct {
 	// "hevc-main10", "vp9", "av1" (play's video keys), each tried with a
 	// small sample.
 	Decode []string `json:"decode,omitempty"`
+	// OpenCL: tone mapping with tonemap_opencl between VAAPI frames works
+	// (needs Intel's OpenCL runtime), so HDR10 can stay on the GPU.
+	OpenCL bool `json:"openCL,omitempty"`
+}
+
+// openCLTrial converts a PQ-tagged test picture on the GPU the way a
+// transcode does: VAAPI frames mapped to OpenCL, tonemap_opencl, mapped back
+// and encoded with enc.
+func openCLTrial(probe func(args ...string) ([]byte, error), device, enc string) bool {
+	_, err := probe("-hide_banner", "-v", "error", "-init_hw_device", "vaapi=va:"+device, "-init_hw_device", "opencl=ocl@va",
+		"-filter_hw_device", "va", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=0.5",
+		"-vf", "format=p010,setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc,hwupload,"+
+			"hwmap=derive_device=opencl,tonemap_opencl=tonemap=bt2390:desat=0:peak=100:format=nv12:t=bt709:m=bt709:p=bt709,"+
+			"hwmap=derive_device=vaapi:reverse=1:extra_hw_frames=16",
+		"-c:v", enc, "-f", "null", "-")
+	return err == nil
 }
 
 // Decodes reports whether the GPU decodes key (see Decode).
@@ -185,6 +201,7 @@ func Detect(ctx context.Context, ffmpeg string, run Runner, opts ...Options) Har
 		}
 		if c.kind == "vaapi" {
 			h.Decode = detectDecode(probe, encoders, renderDevice)
+			h.OpenCL = openCLTrial(probe, renderDevice, c.h264)
 		}
 		if strings.Contains(encoders, c.hevc) {
 			_, herr := trial(c.initArgs, c.hevc)

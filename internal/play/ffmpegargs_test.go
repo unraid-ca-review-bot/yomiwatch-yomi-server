@@ -25,6 +25,10 @@ func TestBuildArgs(t *testing.T) {
 	cpu := hw.Hardware{Kind: "cpu"}
 	vaapi := hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Tonemap: true}
 	vaapiD := hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Tonemap: true, TonemapX: true, Decode: []string{"h264", "hevc", "hevc-main10"}}
+	vaapiO := vaapiD
+	vaapiO.OpenCL = true
+	oclIn := []string{"-init_hw_device", "vaapi=va:/dev/dri/renderD128", "-init_hw_device", "opencl=ocl@va", "-filter_hw_device", "ocl", "-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi"}
+	ocl := "hwmap=derive_device=opencl,tonemap_opencl=tonemap=bt2390:desat=0:peak=100:format=nv12:t=bt709:m=bt709:p=bt709,hwmap=derive_device=vaapi:reverse=1:extra_hw_frames=16"
 	gpuIn := []string{"-init_hw_device", "vaapi=va:/dev/dri/renderD128", "-filter_hw_device", "va", "-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi"}
 	vaapiX := hw.Hardware{Kind: "vaapi", Device: "/dev/dri/renderD128", H264: true, HEVC: true, Tonemap: true, TonemapX: true}
 	pre := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y"}
@@ -171,6 +175,22 @@ func TestBuildArgs(t *testing.T) {
 			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "h264", SourceVideoProfile: "High", SourceBitDepth: 8, SourceWidth: 1920, NoGPUDecode: true},
 			0, vaapiD,
 			args(pre, []string{"-vaapi_device", "/dev/dri/renderD128", "-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "format=nv12,hwupload",
+				"-c:v", "hevc_vaapi", "-b:v", "8M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
+		{"opencl: hdr10 at full size stays on the gpu",
+			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "hevc", SourceVideoProfile: "Main 10", SourceBitDepth: 10, SourceHDR: "hdr10", SourceWidth: 3840},
+			0, vaapiO,
+			args(pre, oclIn, []string{"-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", ocl,
+				"-c:v", "hevc_vaapi", "-b:v", "20M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
+		{"opencl: hdr10 scaled first",
+			Decision{Method: "video", VideoCodec: "h264", VideoKbps: 4000, BoxWidth: 1280, BoxHeight: 720, AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "hevc", SourceVideoProfile: "Main 10", SourceBitDepth: 10, SourceHDR: "hdr10", SourceWidth: 3840, SourceHeight: 2160},
+			0, vaapiO,
+			args(pre, oclIn, []string{"-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1",
+				"-vf", "scale_vaapi=w=1280:h=720:force_original_aspect_ratio=decrease:force_divisible_by=2:format=p010," + ocl,
+				"-c:v", "h264_vaapi", "-b:v", "4000k", "-maxrate", "4000k", "-bufsize", "8000k", "-force_key_frames", keyframes, "-c:a", "copy"}, out)},
+		{"opencl: sdr needs no opencl device",
+			Decision{Method: "video", VideoCodec: "hevc", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "h264", SourceVideoProfile: "High", SourceBitDepth: 8, SourceWidth: 1920},
+			0, vaapiO,
+			args(pre, gpuIn, []string{"-readrate", "2", "-readrate_initial_burst", "60", "-i", "/m/a.mkv", "-map", "0:V:0", "-map", "0:1", "-vf", "scale_vaapi=format=nv12",
 				"-c:v", "hevc_vaapi", "-b:v", "8M", "-force_key_frames", keyframes, "-tag:v", "hvc1", "-c:a", "copy"}, out)},
 		{"qsv h264",
 			Decision{Method: "video", VideoCodec: "h264", AudioIndex: 1, AudioCodec: "copy", AudioChannels: 2, SubtitleIndex: -1, SourceVideoCodec: "av1", SourceWidth: 1920},
