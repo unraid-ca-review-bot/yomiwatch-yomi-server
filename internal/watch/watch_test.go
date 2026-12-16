@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 const (
@@ -395,5 +397,24 @@ func TestCovered(t *testing.T) {
 	}
 	if w.Covered(2) || w.Covered(3) || w.Covered(4) {
 		t.Errorf("covered: nfs %v, missing %v, unknown %v", w.Covered(2), w.Covered(3), w.Covered(4))
+	}
+}
+
+// After an overflow events were lost, also of new folders: every library is
+// scanned and the folders are walked again at once.
+func TestOverflowReloads(t *testing.T) {
+	_, l1, _ := twoLibs(t)
+	h := start(t, fixed(l1), nil)
+	h.w.errs <- fsnotify.ErrEventOverflow
+	h.waitLoads(t, 2)
+	waitScan(t, h.scans, l1.ID, 2*time.Second)
+}
+
+// Without a change the watches are reloaded once a day, not every 15
+// minutes: each reload walks every folder of every library.
+func TestReloadOnceADay(t *testing.T) {
+	w := New(fixed(), func(context.Context, int64) bool { return false }, slog.New(slog.DiscardHandler), Options{})
+	if w.o.Reload != 24*time.Hour {
+		t.Fatalf("reload every %v", w.o.Reload)
 	}
 }

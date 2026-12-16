@@ -27,7 +27,12 @@ type Library struct {
 type Options struct {
 	Quiet   time.Duration // 0: 30 s
 	MaxWait time.Duration // 0: 5 min
-	Reload  time.Duration // 0: 15 min; also reloads on Reload()
+	// Reload: how often the watches are reloaded without a change; 0: once
+	// a day. A reload walks every folder of every library (which can wake
+	// the disks of an Unraid array); new folders are watched through their
+	// create events, a changed library list reloads at once (Reload) and an
+	// overflow too, so this is only a safety net.
+	Reload time.Duration
 	// Reports tells whether changes below a library's path reach the
 	// watcher; nil: by its file system type (pathReportsChanges).
 	Reports func(path string) bool
@@ -42,6 +47,7 @@ type Watcher struct {
 	log       *slog.Logger
 	o         Options
 	reload    chan struct{}
+	errs      chan error // more watch errors (a test seam), handled as fsnotify's
 
 	fsw     *fsnotify.Watcher
 	libs    []Library
@@ -65,7 +71,7 @@ func New(libraries func(ctx context.Context) ([]Library, error), scan func(ctx c
 		o.MaxWait = 5 * time.Minute
 	}
 	if o.Reload == 0 {
-		o.Reload = 15 * time.Minute
+		o.Reload = 24 * time.Hour
 	}
 	if o.Reports == nil {
 		o.Reports = pathReportsChanges
@@ -76,6 +82,7 @@ func New(libraries func(ctx context.Context) ([]Library, error), scan func(ctx c
 		log:       log,
 		o:         o,
 		reload:    make(chan struct{}, 1),
+		errs:      make(chan error, 1),
 		dirs:      map[int64]map[string]bool{},
 		changed:   map[int64]*pending{},
 	}
@@ -132,14 +139,9 @@ func (w *Watcher) Run(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if errors.Is(err, fsnotify.ErrEventOverflow) {
-				now := time.Now()
-				for _, l := range w.libs {
-					w.mark(l.ID, now)
-				}
-			} else {
-				w.log.Debug("watch error", "err", err)
-			}
+			w.watchError(ctx, err)
+		case err := <-w.errs:
+			w.watchError(ctx, err)
 		case <-w.reload:
 			w.load(ctx)
 		case <-tick.C:
@@ -147,6 +149,20 @@ func (w *Watcher) Run(ctx context.Context) {
 		case <-timer.C:
 			w.scanDue(ctx)
 		}
+	}
+}
+
+// watchError handles an error of the watcher. After an overflow events were
+// lost, also those of new folders: watch them and scan every library.
+func (w *Watcher) watchError(ctx context.Context, err error) {
+	if !errors.Is(err, fsnotify.ErrEventOverflow) {
+		w.log.Debug("watch error", "err", err)
+		return
+	}
+	w.load(ctx)
+	now := time.Now()
+	for _, l := range w.libs {
+		w.mark(l.ID, now)
 	}
 }
 
