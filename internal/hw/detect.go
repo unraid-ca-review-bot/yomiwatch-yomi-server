@@ -46,6 +46,10 @@ type Hardware struct {
 	// OpenCL: tone mapping with tonemap_opencl between VAAPI frames works
 	// (needs Intel's OpenCL runtime), so HDR10 can stay on the GPU.
 	OpenCL bool `json:"openCL,omitempty"`
+	// TestedWith is the Fingerprint the test ran with, TestedAt when: a
+	// start with the same fingerprint within a week uses this result.
+	TestedWith string    `json:"testedWith,omitempty"`
+	TestedAt   time.Time `json:"testedAt,omitzero"`
 }
 
 // openCLTrial converts a PQ-tagged test picture on the GPU the way a
@@ -111,6 +115,10 @@ type Runner func(ctx context.Context, name string, args ...string) ([]byte, erro
 type Options struct {
 	// DeviceExists replaces the check whether a device path exists.
 	DeviceExists func(path string) bool
+	// ReadFile replaces os.ReadFile (for Fingerprint).
+	ReadFile func(path string) ([]byte, error)
+	// Now replaces time.Now.
+	Now func() time.Time
 }
 
 // DefaultRunner really runs the command (ffmpeg writes progress to stderr).
@@ -160,6 +168,17 @@ var candidates = []candidate{
 
 // Detect determines the best encoder. Always falls back to cpu; never returns an error.
 func Detect(ctx context.Context, ffmpeg string, run Runner, opts ...Options) Hardware {
+	var o Options
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	o = o.withDefaults()
+	h := detectHardware(ctx, ffmpeg, run, o)
+	h.TestedWith, h.TestedAt = Fingerprint(ctx, ffmpeg, run, o), o.Now()
+	return h
+}
+
+func detectHardware(ctx context.Context, ffmpeg string, run Runner, opts ...Options) Hardware {
 	exists := fileExists
 	if len(opts) > 0 && opts[0].DeviceExists != nil {
 		exists = opts[0].DeviceExists

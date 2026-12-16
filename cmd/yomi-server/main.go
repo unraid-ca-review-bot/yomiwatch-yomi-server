@@ -259,7 +259,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	}
 
 	// Until the test below is done, playback uses the result of the last start.
-	storedHW, _, err := hw.Load(ctx, database)
+	storedHW, haveHW, err := hw.Load(ctx, database)
 	if err != nil {
 		log.Warn("reading the stored hardware failed", "err", err)
 	}
@@ -445,6 +445,15 @@ func run(cfg config.Config, log *slog.Logger) error {
 	})
 
 	bg.Go(func() {
+		// The test encodes 4K pictures and tries the GPU: only when something
+		// it depends on changed (Yomi, ffmpeg, the kernel, the GPU) or the
+		// result is a week old. "Test hardware again" always tests.
+		if haveHW && storedHW.StillValid(hw.Fingerprint(ctx, cfg.FFmpeg, hw.DefaultRunner, hw.Options{}), time.Now()) {
+			if api.FirstHardware(ctx, storedHW) {
+				log.Info("hardware unchanged since the last test", "kind", storedHW.Kind, "testedAt", storedHW.TestedAt)
+			}
+			return
+		}
 		log.Info("testing hardware")
 		hardware := hw.Detect(ctx, cfg.FFmpeg, hw.DefaultRunner)
 		if ctx.Err() != nil { // stopped during the test: store nothing
