@@ -13,6 +13,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/images"
 	"github.com/yomiwatch/yomi-server/internal/play"
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 )
 
 // Source is the items.still_src of a still made from the video. A TMDB
@@ -77,8 +78,9 @@ func (w *Worker) Run(ctx context.Context, delay time.Duration) {
 		case <-w.nudge:
 		default:
 		}
-		if n := w.Sweep(ctx); n > 0 {
-			w.log.Info("stills made from episode videos", "episodes", n)
+		sctx, meter := proccost.Start(ctx)
+		if n := w.Sweep(sctx); n > 0 {
+			w.log.Info("stills made from episode videos", append([]any{"episodes", n}, meter.Total().Attrs()...)...)
 		}
 		select {
 		case <-ctx.Done():

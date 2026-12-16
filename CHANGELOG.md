@@ -9,6 +9,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 - **Libraries are no longer scanned in full every 15 minutes.** Yomi already notices new, changed and removed files within half a minute; a library on a local disk or an Unraid share is now scanned in full only once a day as a safety net, so your disks are left alone. Network storage (NFS, SMB) keeps the scan every 15 minutes, and so does a library where the daily scan finds something Yomi missed.
 - **No hardware test at every start.** Yomi tests the graphics card again only when Yomi, ffmpeg, the host's kernel or the graphics card changed, or the last test is a week old, so a restart no longer briefly loads the server; Test hardware again (Admin → Settings → Transcoding) still tests at once.
+- **The log shows what background work costs.** The log lines of the background tasks (text in the picture, segments, subtitles, episode stills, resized images) now say how long their ffmpeg runs took and how much processor time they used (`ms`, `cpuMs`), and a single file that took 10 minutes of processor time or more gets a line of its own with its path, so a task that keeps the server busy is easy to find.
 
 ## [0.13.0] - 2026-12-15
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yomiwatch/yomi-server/internal/lowprio"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/speech"
 )
 
@@ -71,6 +72,7 @@ func analyse(ctx context.Context, ffmpeg, path string, durationS float64, p Para
 	if err != nil {
 		return nil, err
 	}
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -93,6 +95,7 @@ func analyse(ctx context.Context, ffmpeg, path string, durationS float64, p Para
 		_ = out.Close()
 	}
 	werr := cmd.Wait()
+	proccost.Done(ctx, cmd, start)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

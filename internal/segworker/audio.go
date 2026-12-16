@@ -11,6 +11,7 @@ import (
 
 	"github.com/yomiwatch/yomi-server/internal/audioseg"
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/segments"
 )
 
@@ -401,9 +402,12 @@ func (r *run) print(ctx context.Context, f audioFile, info probe.Info) ([]uint32
 			}
 		}
 	}()
-	out, err := w.cfg.Print(pctx, f.fileID, f.path, info)
+	mctx, meter := proccost.Start(pctx)
+	out, err := w.cfg.Print(mctx, f.fileID, f.path, info)
 	close(done)
 	wg.Wait()
+	c := meter.Total()
+	w.log.Log(ctx, c.Level(), "audio of a file fingerprinted", append([]any{"file", f.fileID, "path", f.path}, c.Attrs()...)...)
 	if err != nil && watched.Load() {
 		return nil, errWatching
 	}

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 )
 
 type Video struct {
@@ -236,7 +238,10 @@ func runInfo(ctx context.Context, ffprobe, path string, flags ...string) (Info, 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = time.Second
-	if err := cmd.Run(); err != nil {
+	start := time.Now()
+	err := cmd.Run()
+	proccost.Done(ctx, cmd, start)
+	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return Info{}, nil, fmt.Errorf("ffprobe: timed out after %s: %w", timeout, ctx.Err())
 		}

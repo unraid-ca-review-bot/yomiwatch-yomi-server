@@ -1,8 +1,10 @@
 package picworker
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -15,6 +17,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/db"
 	"github.com/yomiwatch/yomi-server/internal/hw"
 	"github.com/yomiwatch/yomi-server/internal/picturetext"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/subsettings"
 )
 
@@ -28,6 +31,7 @@ type fakeAnalyse struct {
 	devices []string // the GPU device of each call ("" = software)
 	ranges  map[string][]picturetext.Range
 	fail    map[string]bool
+	cost    map[string]proccost.Cost        // recorded as the ffmpeg run's cost
 	block   func(ctx context.Context) error // when set, called instead
 }
 
@@ -35,8 +39,9 @@ func (f *fakeAnalyse) analyse(ctx context.Context, path string, _ float64, devic
 	f.mu.Lock()
 	f.calls = append(f.calls, path)
 	f.devices = append(f.devices, device)
-	block, r, fail := f.block, f.ranges[path], f.fail[path]
+	block, r, fail, cost := f.block, f.ranges[path], f.fail[path], f.cost[path]
 	f.mu.Unlock()
+	proccost.Record(ctx, cost)
 	if block != nil {
 		return nil, block(ctx)
 	}
@@ -426,5 +431,61 @@ func TestAnalysisDecodesOnTheGPU(t *testing.T) {
 				t.Fatalf("devices %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// logLines are the JSON log lines in b with message msg.
+func logLines(t *testing.T, b *bytes.Buffer, msg string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, l := range bytes.Split(bytes.TrimSpace(b.Bytes()), []byte("\n")) {
+		var m map[string]any
+		if err := json.Unmarshal(l, &m); err != nil {
+			t.Fatalf("log line %q: %v", l, err)
+		}
+		if m["msg"] == msg {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// The summary line carries what the ffmpeg runs of the round cost; a file
+// that took Heavy CPU time or more gets an Info line of its own, a light
+// one a Debug line.
+func TestLogsTheCostOfTheAnalysis(t *testing.T) {
+	e := newEnv(t)
+	var buf bytes.Buffer
+	e.w.log = slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	_, light := e.movie("Light", ",nl,", 10)
+	_, heavy := e.movie("Heavy", ",nl,", 20)
+	e.fa.cost = map[string]proccost.Cost{
+		"/media/Light": {Wall: 2 * time.Second, CPU: 3 * time.Second},
+		"/media/Heavy": {Wall: 20 * time.Minute, CPU: proccost.Heavy},
+	}
+	e.wake()
+	sum := logLines(t, &buf, "picture text analysed")
+	if len(sum) != 1 {
+		t.Fatalf("summary lines: %v", sum)
+	}
+	if got, want := sum[0]["ms"], float64(20*60*1000+2000); got != want {
+		t.Errorf("ms = %v, want %v", got, want)
+	}
+	if got, want := sum[0]["cpuMs"], float64(proccost.Heavy.Milliseconds()+3000); got != want {
+		t.Errorf("cpuMs = %v, want %v", got, want)
+	}
+	files := logLines(t, &buf, "picture text of a file analysed")
+	if len(files) != 2 {
+		t.Fatalf("file lines: %v", files)
+	}
+	for _, f := range files {
+		want := map[string]any{"/media/Heavy": "INFO", "/media/Light": "DEBUG"}[f["path"].(string)]
+		if f["level"] != want {
+			t.Errorf("%v: level %v, want %v", f["path"], f["level"], want)
+		}
+		id := map[string]int64{"/media/Heavy": heavy, "/media/Light": light}[f["path"].(string)]
+		if f["file"] != float64(id) {
+			t.Errorf("%v: file %v, want %d", f["path"], f["file"], id)
+		}
 	}
 }

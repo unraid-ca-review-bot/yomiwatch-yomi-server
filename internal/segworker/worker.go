@@ -19,6 +19,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/catalog"
 	"github.com/yomiwatch/yomi-server/internal/events"
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/providers"
 	"github.com/yomiwatch/yomi-server/internal/segments"
 	"github.com/yomiwatch/yomi-server/internal/segsettings"
@@ -107,6 +108,7 @@ type Worker struct {
 type stats struct {
 	found, notFound int
 	stopped         string
+	cost            proccost.Cost // of the ffmpeg runs (fingerprints)
 }
 
 // New creates a worker; Run starts it. It reads a daily stop stored before
@@ -232,11 +234,14 @@ func (w *Worker) wakeUp(ctx context.Context) {
 	w.mu.Lock()
 	w.running = true
 	w.mu.Unlock()
-	st, more := w.round(ctx)
+	rctx, meter := proccost.Start(ctx)
+	st, more := w.round(rctx)
+	st.cost = meter.Total()
 	w.mu.Lock()
 	w.running = false
 	w.acc.found += st.found
 	w.acc.notFound += st.notFound
+	w.acc.cost = w.acc.cost.Add(st.cost)
 	if st.stopped != "" {
 		w.acc.stopped = st.stopped
 	}
@@ -246,11 +251,13 @@ func (w *Worker) wakeUp(ctx context.Context) {
 		w.acc = stats{}
 	}
 	w.mu.Unlock()
-	if !flush || (acc.found == 0 && acc.stopped == "") {
+	record := acc.found > 0 || acc.stopped != ""
+	if !flush || !record && acc.cost == (proccost.Cost{}) {
 		return
 	}
-	w.log.Info("segment run", "found", acc.found, "notFound", acc.notFound, "stopped", acc.stopped)
-	if w.cfg.Events == nil {
+	w.log.Info("segment run", append([]any{"found", acc.found, "notFound", acc.notFound, "stopped", acc.stopped},
+		acc.cost.Attrs()...)...)
+	if w.cfg.Events == nil || !record {
 		return
 	}
 	data := map[string]any{"found": acc.found, "notFound": acc.notFound}

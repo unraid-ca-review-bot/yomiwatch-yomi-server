@@ -21,6 +21,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/events"
 	"github.com/yomiwatch/yomi-server/internal/opensubtitles"
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/subprovider"
 	"github.com/yomiwatch/yomi-server/internal/subs"
 	"github.com/yomiwatch/yomi-server/internal/subsettings"
@@ -280,7 +281,7 @@ func (w *Worker) drain(ctx context.Context) {
 			w.pendingSync = map[int64]bool{}
 			w.running = true
 			w.mu.Unlock()
-			_, _ = w.record(ctx, nil, func() (Stats, error) { return w.check(ctx, keys(sync)) })
+			_, _ = w.record(ctx, nil, func(ctx context.Context) (Stats, error) { return w.check(ctx, keys(sync)) })
 			w.mu.Lock()
 			w.running = false
 			w.mu.Unlock()
@@ -320,13 +321,16 @@ func (w *Worker) runAndRecord(ctx context.Context, scope []int64) (Stats, error)
 		if scope == nil {
 			w.noteFullRun(ctx, started)
 		}
-	}, func() (Stats, error) { return w.run(ctx, scope) })
+	}, func(ctx context.Context) (Stats, error) { return w.run(ctx, scope) })
 }
 
 // record does a run and writes its event when it did something; done,
-// when set, runs after a run that was not off or stopped by shutdown.
-func (w *Worker) record(ctx context.Context, done func(), run func() (Stats, error)) (Stats, error) {
-	st, err := run()
+// when set, runs after a run that was not off or stopped by shutdown. The
+// log line also says what the run's ffmpeg runs (speech detection) cost.
+func (w *Worker) record(ctx context.Context, done func(), run func(ctx context.Context) (Stats, error)) (Stats, error) {
+	mctx, meter := proccost.Start(ctx)
+	st, err := run(mctx)
+	cost := meter.Total()
 	if errors.Is(err, subsettings.ErrOff) || ctx.Err() != nil {
 		return st, err // off, or shutting down: nothing to report
 	}
@@ -336,12 +340,14 @@ func (w *Worker) record(ctx context.Context, done func(), run func() (Stats, err
 	if err != nil && ctx.Err() == nil {
 		w.log.Warn("subtitle run failed", "err", err)
 	}
-	if st.Found+st.NotFound+st.Checked == 0 && st.Stopped == "" && len(st.Skipped) == 0 {
+	event := st.Found+st.NotFound+st.Checked > 0 || st.Stopped != "" || len(st.Skipped) > 0
+	if !event && cost == (proccost.Cost{}) {
 		return st, err
 	}
-	w.log.Info("subtitle run", "found", st.Found, "notFound", st.NotFound, "checked", st.Checked,
-		"corrected", st.Corrected, "outOfSync", st.OutOfSync, "stopped", st.Stopped, "skipped", len(st.Skipped))
-	if w.cfg.Events == nil {
+	w.log.Info("subtitle run", append([]any{"found", st.Found, "notFound", st.NotFound, "checked", st.Checked,
+		"corrected", st.Corrected, "outOfSync", st.OutOfSync, "stopped", st.Stopped, "skipped", len(st.Skipped)},
+		cost.Attrs()...)...)
+	if w.cfg.Events == nil || !event {
 		return st, err
 	}
 	data := map[string]any{"found": st.Found, "notFound": st.NotFound, "checked": st.Checked,

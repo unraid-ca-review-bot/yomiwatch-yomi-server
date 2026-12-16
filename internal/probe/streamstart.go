@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 )
 
 // SourceKeyframe returns the title time (presentation time, seconds from
@@ -168,7 +170,10 @@ func runFFprobe(ctx context.Context, ffprobe string, args ...string) ([]byte, er
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = time.Second
-	if err := cmd.Run(); err != nil {
+	start := time.Now()
+	err := cmd.Run()
+	proccost.Done(ctx, cmd, start)
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("ffprobe: %w", ctx.Err())
 		}

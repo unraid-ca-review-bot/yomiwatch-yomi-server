@@ -12,6 +12,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/catalog"
 	"github.com/yomiwatch/yomi-server/internal/play"
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/subprovider"
 	"github.com/yomiwatch/yomi-server/internal/subs"
 	"github.com/yomiwatch/yomi-server/internal/subsync"
@@ -108,7 +109,11 @@ func (r *runState) speech(ctx context.Context, f catalog.File) ([]subsync.Interv
 	if c, ok := r.speeches[f.ID]; ok {
 		return c.speech, c.err
 	}
-	sp, err := r.w.cfg.Speech(ctx, f.ID, f.Path, f.Info)
+	mctx, meter := proccost.Start(ctx)
+	sp, err := r.w.cfg.Speech(mctx, f.ID, f.Path, f.Info)
+	c := meter.Total()
+	r.w.log.Log(ctx, c.Level(), "speech in the audio of a file detected",
+		append([]any{"file", f.ID, "path", f.Path}, c.Attrs()...)...)
 	if err != nil {
 		err = fmt.Errorf("speech: %w", err)
 	}

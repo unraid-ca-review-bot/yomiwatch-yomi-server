@@ -1,8 +1,11 @@
 package segworker
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"math"
 	"math/rand"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/audioseg"
 	"github.com/yomiwatch/yomi-server/internal/fingerprint"
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/segments"
 )
 
@@ -36,6 +40,7 @@ type fakePrints struct {
 	silent map[int64]bool // no audio track: nil, nil
 	onCall func(n int)    // after the nth call (from 1), when set
 	block  []uint32
+	cost   proccost.Cost // recorded as each call's ffmpeg run
 }
 
 func newFakePrints() *fakePrints {
@@ -47,9 +52,10 @@ func newFakePrints() *fakePrints {
 	return &fakePrints{fail: map[int64]bool{}, silent: map[int64]bool{}, block: block}
 }
 
-func (f *fakePrints) Print(_ context.Context, fileID int64, _ string, _ probe.Info) ([]uint32, error) {
+func (f *fakePrints) Print(ctx context.Context, fileID int64, _ string, _ probe.Info) ([]uint32, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	proccost.Record(ctx, f.cost)
 	f.calls = append(f.calls, fileID)
 	if f.onCall != nil {
 		f.onCall(len(f.calls))
@@ -646,5 +652,45 @@ func TestRedoLateAudioRecaps(t *testing.T) {
 	}
 	if got := e.segs(early, segments.SourceAudio); len(got) != 2 {
 		t.Fatalf("recap at 0: audio segments %+v, want both", got)
+	}
+}
+
+// The segment run line carries what the fingerprints cost; each file gets
+// a Debug line with its own cost.
+func TestAudioLogsTheCost(t *testing.T) {
+	a := newAudioEnv(t)
+	var buf bytes.Buffer
+	a.w.log = slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	a.prints.cost = proccost.Cost{Wall: 2 * time.Second, CPU: 5 * time.Second}
+	a.wake()
+	n := int64(len(a.prints.called()))
+	if n == 0 {
+		t.Fatal("nothing fingerprinted")
+	}
+	var run map[string]any
+	files := 0
+	for _, l := range bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+		var m map[string]any
+		if err := json.Unmarshal(l, &m); err != nil {
+			t.Fatal(err)
+		}
+		switch m["msg"] {
+		case "segment run":
+			run = m
+		case "audio of a file fingerprinted":
+			files++
+			if m["level"] != "DEBUG" || m["cpuMs"] != float64(5000) || m["ms"] != float64(2000) || m["path"] == nil {
+				t.Errorf("file line %v", m)
+			}
+		}
+	}
+	if files != int(n) {
+		t.Errorf("%d file lines, want %d", files, n)
+	}
+	if run == nil {
+		t.Fatalf("no segment run line in %s", buf.String())
+	}
+	if run["ms"] != float64(n*2000) || run["cpuMs"] != float64(n*5000) {
+		t.Fatalf("segment run: ms %v, cpuMs %v; want %d, %d", run["ms"], run["cpuMs"], n*2000, n*5000)
 	}
 }

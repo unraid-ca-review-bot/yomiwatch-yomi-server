@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/subsync"
 )
 
@@ -105,6 +106,7 @@ func (s Source) extract(ctx context.Context, path string, index, channels int) (
 	if err != nil {
 		return nil, err
 	}
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -113,6 +115,7 @@ func (s Source) extract(ctx context.Context, path string, index, channels int) (
 		_ = out.Close()
 	}
 	werr := cmd.Wait()
+	proccost.Done(ctx, cmd, start)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/picturetext"
 	"github.com/yomiwatch/yomi-server/internal/play"
 	"github.com/yomiwatch/yomi-server/internal/probe"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/subsettings"
 )
 
@@ -144,9 +145,11 @@ func (w *Worker) round(ctx context.Context) {
 	start := w.now()
 	done := map[int64]bool{}
 	analysed, withText := 0, 0
-	defer func() {
-		if analysed > 0 {
-			w.log.Info("picture text analysed", "files", analysed, "withText", withText)
+	ctx, meter := proccost.Start(ctx)
+	defer func() { // also an analysis that was stopped cost something
+		if analysed > 0 || meter.Total() != (proccost.Cost{}) {
+			w.log.Info("picture text analysed", append([]any{"files", analysed, "withText", withText},
+				meter.Total().Attrs()...)...)
 		}
 	}()
 	for {
@@ -221,9 +224,12 @@ func (w *Worker) analyse(ctx context.Context, t target) (ranges []picturetext.Ra
 			}
 		}
 	}()
-	ranges, err := w.cfg.Analyse(actx, t.path, dur, device)
+	mctx, meter := proccost.Start(actx)
+	ranges, err := w.cfg.Analyse(mctx, t.path, dur, device)
 	close(done)
 	wg.Wait()
+	c := meter.Total()
+	w.log.Log(ctx, c.Level(), "picture text of a file analysed", append([]any{"file", t.fileID, "path", t.path}, c.Attrs()...)...)
 	if ctx.Err() != nil || stopped.Load() {
 		return nil, false
 	}

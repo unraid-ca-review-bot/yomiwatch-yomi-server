@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yomiwatch/yomi-server/internal/images"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 )
 
 const variantBatch = 100
@@ -61,8 +62,9 @@ func (w *VariantWorker) Run(ctx context.Context, delay time.Duration) {
 		case <-w.nudge:
 		default:
 		}
-		if n := w.Sweep(ctx); n > 0 {
-			w.log.Info("resized versions of images made", "images", n)
+		sctx, meter := proccost.Start(ctx)
+		if n := w.Sweep(sctx); n > 0 {
+			w.log.Info("resized versions of images made", append([]any{"images", n}, meter.Total().Attrs()...)...)
 		}
 		select {
 		case <-ctx.Done():

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yomiwatch/yomi-server/internal/lowprio"
+	"github.com/yomiwatch/yomi-server/internal/proccost"
 )
 
 // FrameWidth is the widest frame Frame writes (the still variant is 960).
@@ -48,11 +49,14 @@ func (f FFmpeg) Frame(ctx context.Context, video string, at float64, prefilter, 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = time.Second
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("grab frame: %w", err)
 	}
 	lowprio.Process(cmd.Process.Pid)
-	if err := cmd.Wait(); err != nil {
+	err := cmd.Wait()
+	proccost.Done(ctx, cmd, start)
+	if err != nil {
 		return fmt.Errorf("grab frame: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	if fi, err := os.Stat(dst); err != nil || fi.Size() == 0 {
