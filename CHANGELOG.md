@@ -5,6 +5,11 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### Changes & Improvements
+
+- **Libraries are no longer scanned in full every 15 minutes.** Yomi already notices new, changed and removed files within half a minute; a library on a local disk or an Unraid share is now scanned in full only once a day as a safety net, so your disks are left alone. Network storage (NFS, SMB) keeps the scan every 15 minutes, and so does a library where the daily scan finds something Yomi missed.
+- **No hardware test at every start.** Yomi tests the graphics card again only when Yomi, ffmpeg, the host's kernel or the graphics card changed, or the last test is a week old, so a restart no longer briefly loads the server; Test hardware again (Admin → Settings → Transcoding) still tests at once.
+
 ## [0.13.0] - 2026-12-15
 
 ### New Features
@@ -13,8 +18,6 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Changes & Improvements
 
-- **Libraries are no longer scanned in full every 15 minutes.** Yomi already notices new, changed and removed files within half a minute; a library on a local disk or an Unraid share is now scanned in full only once a day as a safety net, so your disks are left alone. Network storage (NFS, SMB) keeps the scan every 15 minutes, and so does a library where the daily scan finds something Yomi missed.
-- **No hardware test at every start.** Yomi tests the graphics card again only when Yomi, ffmpeg, the host's kernel or the graphics card changed, or the last test is a week old, so a restart no longer briefly loads the server; Test hardware again (Admin → Settings → Transcoding) still tests at once.
 - **Watched and favourite light up in amber in the web app.** On a title's page the watched and favourite buttons now turn amber when they are on, as on the TV and iPhone, instead of white.
 - **A progress bar above Continue watching.** In the web app, a film's or series' page and the big picture on Home now show how far you are, with a bar and the minutes left above the buttons; the button itself just says Continue watching (for a series with the episode), the same everywhere.
 - **Looking for text in the picture no longer takes the whole processor.** The background check for text in the picture decoded every film with all free processor cores, for as long as it took to go through the library. It now lets the graphics card decode when it can, which takes hardly any processor time and is twice as fast, and otherwise uses at most 2 cores.
