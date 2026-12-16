@@ -83,10 +83,17 @@ type runState struct {
 	// audio check, done right after the fetch.
 	recheck       map[int64]bool
 	audioFailures map[int64]bool
-	hashes        map[int64]string
-	stats         Stats
-	jobs          map[jobKey]*job
-	scoped        bool // asked for by the admin: back-offs do not apply
+	// waited: a speech detection waited because someone watches (logged).
+	waited bool
+	// askedAll: the admin asked for the whole run (SyncNow); askedFiles
+	// are the files of the items the admin asked for (SearchNow, Reject).
+	// Their speech does not wait while someone watches.
+	askedAll   bool
+	askedFiles map[int64]bool
+	hashes     map[int64]string
+	stats      Stats
+	jobs       map[jobKey]*job
+	scoped     bool // asked for by the admin: back-offs do not apply
 	// anyLanguage: subtitles in every known language are checked, not only
 	// in the wanted ones (SyncNow).
 	anyLanguage bool
@@ -168,9 +175,14 @@ func (w *Worker) run(ctx context.Context, scope []int64) (Stats, error) {
 	if err != nil {
 		return r.stats, err
 	}
+	asked := w.takeAsked(scope)
+	r.askedFiles = map[int64]bool{}
 	fileIDs := make([]int64, len(ts))
 	for i, t := range ts {
 		fileIDs[i] = t.file.ID
+		if asked[t.itemID] {
+			r.askedFiles[t.file.ID] = true
+		}
 	}
 	jobs, err := w.jobs(ctx, fileIDs)
 	if err != nil {
@@ -281,7 +293,7 @@ func (w *Worker) check(ctx context.Context, items []int64) (Stats, error) {
 	get := subsettings.DBGetter(ctx, w.rd)
 	r := &runState{w: w, out: map[string]string{}, refs: map[int64]refResult{}, hashes: map[int64]string{},
 		audio: w.cfg.Speech != nil && subsettings.AudioSync(get), speeches: map[int64]speechResult{}, recheck: map[int64]bool{},
-		scoped: true, anyLanguage: true}
+		scoped: true, anyLanguage: true, askedAll: true}
 	ts, err := w.targets(ctx, items)
 	if err != nil {
 		return r.stats, err
@@ -570,6 +582,12 @@ providers:
 						return errStop{stopUnavailable, ctx.Err()}
 					}
 					refRead = true
+					if errors.Is(refErr, errWatching) {
+						// Checked against the audio once nobody watches
+						// (checked_mtime 0: the next run).
+						refErr = nil
+						return done(keep(pending{rec, out}))
+					}
 					if refErr != nil {
 						r.referenceFailed(t.file.ID, refErr)
 						return done(keep(pending{rec, out})) // checked_mtime 0: checked later

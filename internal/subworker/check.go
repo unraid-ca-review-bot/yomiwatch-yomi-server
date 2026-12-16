@@ -16,6 +16,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/subprovider"
 	"github.com/yomiwatch/yomi-server/internal/subs"
 	"github.com/yomiwatch/yomi-server/internal/subsync"
+	"github.com/yomiwatch/yomi-server/internal/watching"
 )
 
 // referenceTrack picks the embedded text subtitle to sync against: not
@@ -77,7 +78,9 @@ func (r *runState) reference(ctx context.Context, f catalog.File) ([]cue, error)
 		}
 	}
 	if err == nil && cues != nil && r.audio {
-		cues = r.referenceToAudio(ctx, f, cues)
+		if cues, err = r.referenceToAudio(ctx, f, cues); errors.Is(err, errWatching) {
+			return nil, err // not remembered: read again once nobody watches
+		}
 	}
 	if ctx.Err() == nil { // do not remember an interruption
 		r.refs[f.ID] = refResult{cues, err}
@@ -86,34 +89,59 @@ func (r *runState) reference(ctx context.Context, f catalog.File) ([]cue, error)
 }
 
 // referenceToAudio is ref corrected against the speech in f's audio, or
-// ref itself when the audio does not clearly call for a correction.
-func (r *runState) referenceToAudio(ctx context.Context, f catalog.File, ref []cue) []cue {
+// ref itself when the audio does not clearly call for a correction. err
+// is only errWatching: the check waits, ref is not used meanwhile.
+func (r *runState) referenceToAudio(ctx context.Context, f catalog.File, ref []cue) ([]cue, error) {
 	sp, err := r.speech(ctx, f)
+	if errors.Is(err, errWatching) {
+		return nil, err
+	}
 	if err != nil || sp == nil {
 		if err != nil && ctx.Err() == nil {
 			r.w.log.Debug("subtitle reference not checked against the audio", "file", f.ID, "err", err)
 		}
-		return ref
+		return ref, nil
 	}
 	o := r.w.sync.syncAudio(sp, ref)
 	if o.kind != corrected {
-		return ref
+		return ref, nil
 	}
 	r.w.log.Info("subtitle reference corrected against the audio", "file", f.ID, "correction", o.correction)
-	return o.cues
+	return o.cues, nil
 }
 
+// errWatching: the speech was not detected because someone is watching
+// (or started to); what needs it is checked in a later run, not marked
+// as failed.
+var errWatching = errors.New("someone is watching")
+
 // speech returns the speech of a file's audio (nil without audio),
-// detected once per run.
+// detected once per run. Detecting it decodes the whole audio track: in
+// automatic runs it does not start while someone watches and stops when
+// someone starts (errWatching); for what the admin asked for it runs
+// right away.
 func (r *runState) speech(ctx context.Context, f catalog.File) ([]subsync.Interval, error) {
 	if c, ok := r.speeches[f.ID]; ok {
 		return c.speech, c.err
 	}
+	var sp []subsync.Interval
+	var err error
 	mctx, meter := proccost.Start(ctx)
-	sp, err := r.w.cfg.Speech(mctx, f.ID, f.Path, f.Info)
+	waits := false
+	if r.askedAll || r.askedFiles[f.ID] {
+		// The admin asked for it: right away, also while someone watches.
+		sp, err = r.w.cfg.Speech(mctx, f.ID, f.Path, f.Info)
+	} else {
+		waits = r.w.watching(ctx) || watching.Guard(mctx, r.w.watchEvery, r.w.watching, func(ctx context.Context) {
+			sp, err = r.w.cfg.Speech(ctx, f.ID, f.Path, f.Info)
+		})
+	}
 	c := meter.Total()
 	r.w.log.Log(ctx, c.Level(), "speech in the audio of a file detected",
 		append([]any{"file", f.ID, "path", f.Path}, c.Attrs()...)...)
+	if waits {
+		return nil, r.waiting(f.ID)
+	}
 	if err != nil {
 		err = fmt.Errorf("speech: %w", err)
 	}
@@ -121,6 +149,21 @@ func (r *runState) speech(ctx context.Context, f catalog.File) ([]subsync.Interv
 		r.speeches[f.ID] = speechResult{sp, err}
 	}
 	return sp, err
+}
+
+// waiting returns errWatching for a file whose speech waits because
+// someone is watching; the first of a run is logged.
+func (r *runState) waiting(fileID int64) error {
+	if !r.waited {
+		r.waited = true
+		r.w.log.Info("checking subtitles against the audio waits while someone is watching; the next run goes on", "file", fileID)
+	}
+	return errWatching
+}
+
+// watching reports whether someone is watching (see package watching).
+func (w *Worker) watching(ctx context.Context) bool {
+	return watching.Someone(ctx, w.rd, w.now(), w.log)
 }
 
 // retryJob records that the check of fileID's subtitle in lang failed on
@@ -173,6 +216,9 @@ func (w *Worker) checkSubs(ctx context.Context, r *runState, t target, langs []s
 			if ctx.Err() != nil {
 				return changed
 			}
+			if errors.Is(err, errWatching) {
+				continue // stays unchecked: the next run checks it
+			}
 			r.referenceFailed(t.file.ID, err)
 			w.retryJob(ctx, r, t.file.ID, s.Language, "reference_failed")
 			continue
@@ -202,6 +248,9 @@ func (w *Worker) checkSubs(ctx context.Context, r *runState, t target, langs []s
 				case err != nil:
 					if ctx.Err() != nil {
 						return changed
+					}
+					if errors.Is(err, errWatching) {
+						continue // stays unchecked: the next run checks it
 					}
 					r.audioFailed(t.file.ID, err)
 					w.retryJob(ctx, r, t.file.ID, s.Language, "audio_failed")

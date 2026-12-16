@@ -13,8 +13,6 @@ import (
 	"log/slog"
 	"math"
 	"strconv"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/yomiwatch/yomi-server/internal/hw"
@@ -23,6 +21,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/probe"
 	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/subsettings"
+	"github.com/yomiwatch/yomi-server/internal/watching"
 )
 
 const (
@@ -31,14 +30,8 @@ const (
 	// budget is how long one wake may analyse; checked before each file,
 	// the next wake goes on.
 	budget = 5 * time.Minute
-	// watchingFor: progress stored this recently means someone is
-	// watching, and the analysis waits (as segworker's audio analysis).
-	watchingFor = 60 * time.Second
 	// retryError: a failed analysis is tried again after this.
 	retryError = 24 * time.Hour
-	// watchEvery: how often a running analysis checks whether someone
-	// started watching or the setting was switched off.
-	watchEvery = 10 * time.Second
 	// minFileLimit: the least time one file may take (see fileLimit).
 	minFileLimit = 30 * time.Minute
 )
@@ -102,7 +95,7 @@ func New(cfg Config) *Worker {
 			return picturetext.AnalyseOn(ctx, ffmpeg, path, durationS, picturetext.DefaultParams, device)
 		}
 	}
-	return &Worker{cfg: cfg, db: cfg.DB, rd: cfg.ReadDB, log: cfg.Logger, now: cfg.Now, watchEvery: watchEvery,
+	return &Worker{cfg: cfg, db: cfg.DB, rd: cfg.ReadDB, log: cfg.Logger, now: cfg.Now, watchEvery: watching.Every,
 		fileLimit: fileLimit}
 }
 
@@ -203,34 +196,15 @@ func (w *Worker) analyse(ctx context.Context, t target) (ranges []picturetext.Ra
 	limit := w.fileLimit(dur)
 	actx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	var stopped atomic.Bool
-	done := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		tk := time.NewTicker(w.watchEvery)
-		defer tk.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-tk.C:
-				if ctx.Err() == nil && (!w.on(ctx) || w.watching(ctx)) {
-					stopped.Store(true)
-					cancel()
-					return
-				}
-			}
-		}
-	}()
+	// The analysis stops when someone starts watching or the setting
+	// goes off; the next wake starts it again.
+	var err error
 	mctx, meter := proccost.Start(actx)
-	ranges, err := w.cfg.Analyse(mctx, t.path, dur, device)
-	close(done)
-	wg.Wait()
+	stopped := watching.Guard(mctx, w.watchEvery, func(context.Context) bool { return !w.on(ctx) || w.watching(ctx) },
+		func(actx context.Context) { ranges, err = w.cfg.Analyse(actx, t.path, dur, device) })
 	c := meter.Total()
 	w.log.Log(ctx, c.Level(), "picture text of a file analysed", append([]any{"file", t.fileID, "path", t.path}, c.Attrs()...)...)
-	if ctx.Err() != nil || stopped.Load() {
+	if ctx.Err() != nil || stopped {
 		return nil, false
 	}
 	result := resultOK
@@ -323,19 +297,9 @@ func (w *Worker) next(ctx context.Context, langs []string) (t target, ok bool, e
 	return t, err == nil, err
 }
 
-// watching reports whether someone is watching: progress stored in the
-// last watchingFor.
+// watching reports whether someone is watching (see package watching).
 func (w *Worker) watching(ctx context.Context) bool {
-	var yes bool
-	err := w.rd.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM progress WHERE updated_at >= ?)`,
-		w.now().Add(-watchingFor).Unix()).Scan(&yes)
-	if err != nil {
-		if ctx.Err() == nil {
-			w.log.Warn("reading progress failed", "err", err)
-		}
-		return true // not known: wait
-	}
-	return yes
+	return watching.Someone(ctx, w.rd, w.now(), w.log)
 }
 
 // Status counts the files that qualify for analysis (total) and those of

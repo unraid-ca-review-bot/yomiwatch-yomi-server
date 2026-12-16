@@ -5,14 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/yomiwatch/yomi-server/internal/audioseg"
 	"github.com/yomiwatch/yomi-server/internal/probe"
 	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/segments"
+	"github.com/yomiwatch/yomi-server/internal/watching"
 )
 
 // The audio source works per season: it fingerprints the played files of
@@ -23,9 +22,6 @@ const (
 	// goes on. It is checked before each file: a season stopped half way
 	// stores nothing, and the next wake goes on with the cached prints.
 	audioBudget = 5 * time.Minute
-	// watchingFor: progress stored this recently means someone is watching,
-	// and the audio work waits.
-	watchingFor = 60 * time.Second
 	// minSeasonFiles: a season with fewer episode files has nothing to
 	// compare.
 	minSeasonFiles = 2
@@ -33,7 +29,7 @@ const (
 
 // watchEvery: how often a running fingerprint checks whether someone
 // started watching (a var for tests).
-var watchEvery = 10 * time.Second
+var watchEvery = watching.Every
 
 // audioFrom are the played files of the episodes the audio source looks
 // at (i the episode, s its series, pf the file, l its audio lookup).
@@ -379,36 +375,15 @@ var errWatching = errors.New("someone started watching")
 // watching; then it stops ffmpeg and returns errWatching.
 func (r *run) print(ctx context.Context, f audioFile, info probe.Info) ([]uint32, error) {
 	w := r.w
-	pctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var watched atomic.Bool
-	done := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		t := time.NewTicker(watchEvery)
-		defer t.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-t.C:
-				if ctx.Err() == nil && w.watching(ctx) {
-					watched.Store(true)
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-	mctx, meter := proccost.Start(pctx)
-	out, err := w.cfg.Print(mctx, f.fileID, f.path, info)
-	close(done)
-	wg.Wait()
+	var out []uint32
+	var err error
+	mctx, meter := proccost.Start(ctx)
+	stopped := watching.Guard(mctx, watchEvery, w.watching, func(pctx context.Context) {
+		out, err = w.cfg.Print(pctx, f.fileID, f.path, info)
+	})
 	c := meter.Total()
 	w.log.Log(ctx, c.Level(), "audio of a file fingerprinted", append([]any{"file", f.fileID, "path", f.path}, c.Attrs()...)...)
-	if err != nil && watched.Load() {
+	if err != nil && stopped {
 		return nil, errWatching
 	}
 	return out, err
@@ -440,19 +415,9 @@ func (r *run) storeAudio(ctx context.Context, f audioFile, segs []segments.Segme
 	return true
 }
 
-// watching reports whether someone is watching: progress stored in the
-// last watchingFor.
+// watching reports whether someone is watching (see package watching).
 func (w *Worker) watching(ctx context.Context) bool {
-	var yes bool
-	err := w.rd.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM progress WHERE updated_at >= ?)`,
-		w.now().Add(-watchingFor).Unix()).Scan(&yes)
-	if err != nil {
-		if ctx.Err() == nil {
-			w.log.Warn("reading progress failed", "err", err)
-		}
-		return true // not known: wait
-	}
-	return yes
+	return watching.Someone(ctx, w.rd, w.now(), w.log)
 }
 
 // audioCounts gives the episodes the audio source looks at, and of those

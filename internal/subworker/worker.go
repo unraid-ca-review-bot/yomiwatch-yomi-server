@@ -26,6 +26,7 @@ import (
 	"github.com/yomiwatch/yomi-server/internal/subs"
 	"github.com/yomiwatch/yomi-server/internal/subsettings"
 	"github.com/yomiwatch/yomi-server/internal/subsync"
+	"github.com/yomiwatch/yomi-server/internal/watching"
 )
 
 // Extractor converts embedded text subtitle track index of a file to WebVTT
@@ -70,6 +71,9 @@ type Worker struct {
 	log   *slog.Logger
 	now   func() time.Time
 	loc   *time.Location
+	// watchEvery: how often a running speech detection checks whether
+	// someone started watching.
+	watchEvery time.Duration
 
 	wake chan struct{}
 
@@ -77,7 +81,10 @@ type Worker struct {
 	pendingAll   bool
 	pendingItems map[int64]bool
 	pendingSync  map[int64]bool // items SyncNow asked for
-	running      bool
+	// asked are the queued items the admin asked for (SearchNow, Reject),
+	// not QueueNew: their run does not wait while someone watches.
+	asked   map[int64]bool
+	running bool
 
 	// newMu guards the watermark of QueueNew: the newest added_at it saw
 	// (at first the worker's creation time) and the items it queued with
@@ -107,8 +114,9 @@ func New(cfg Config) *Worker {
 	cat := catalog.New(cfg.DB, cfg.Now)
 	cat.SetReader(cfg.ReadDB)
 	return &Worker{cfg: cfg, db: cfg.DB, rd: cfg.ReadDB, cat: cat, store: subs.NewStore(cfg.ReadDB),
-		sync: newAlignSyncer(), log: cfg.Logger, now: cfg.Now, loc: cfg.Location,
+		sync: newAlignSyncer(), log: cfg.Logger, now: cfg.Now, loc: cfg.Location, watchEvery: watching.Every,
 		wake: make(chan struct{}, 1), pendingItems: map[int64]bool{}, pendingSync: map[int64]bool{},
+		asked:   map[int64]bool{},
 		newMark: cfg.Now().Unix(), newSeen: map[int64]bool{}}
 }
 
@@ -488,7 +496,7 @@ func (w *Worker) SearchNow(ctx context.Context, itemID int64) error {
 	if err != nil {
 		return err
 	}
-	w.queue(ids)
+	w.queueAsked(ids)
 	return nil
 }
 
@@ -612,6 +620,31 @@ func (w *Worker) queue(ids []int64) {
 	w.nudge()
 }
 
+// queueAsked queues items the admin asked for: their run does not wait
+// while someone watches.
+func (w *Worker) queueAsked(ids []int64) {
+	w.mu.Lock()
+	for _, id := range ids {
+		w.asked[id] = true
+	}
+	w.mu.Unlock()
+	w.queue(ids)
+}
+
+// takeAsked takes the items of scope the admin asked for.
+func (w *Worker) takeAsked(scope []int64) map[int64]bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := map[int64]bool{}
+	for _, id := range scope {
+		if w.asked[id] {
+			out[id] = true
+			delete(w.asked, id)
+		}
+	}
+	return out
+}
+
 // playableItems are the movie or episodes an item stands for.
 func (w *Worker) playableItems(ctx context.Context, itemID int64) ([]int64, error) {
 	rows, err := w.rd.QueryContext(ctx, `SELECT id FROM items WHERE id = ?1 AND kind IN ('movie', 'episode')
@@ -692,7 +725,7 @@ func (w *Worker) Reject(ctx context.Context, subtitleID int64) error {
 		}
 	}
 	if w.enabled(ctx) {
-		w.queue([]int64{itemID})
+		w.queueAsked([]int64{itemID})
 	}
 	return nil
 }
