@@ -61,6 +61,10 @@ var (
 
 const scanInterval = 15 * time.Minute
 
+// fullScanEvery: a library the watcher covers is scanned in full this often
+// (and at the start), as a safety net; see scanLoop.
+const fullScanEvery = 24 * time.Hour
+
 // readConns is the number of read-only database connections.
 const readConns = 4
 
@@ -502,7 +506,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	bg.Go(func() { stillWorker.Run(ctx, 3*time.Minute) })
 
 	// Through api, so loop scans can be stopped and their outcome is stored.
-	bg.Go(func() { scanLoop(ctx, database, api, matcher, eventLog, scanInterval, log) })
+	bg.Go(func() { scanLoop(ctx, database, api, matcher, eventLog, scanInterval, fullScanEvery, w.Covered, log) })
 
 	bg.Go(func() { w.Run(ctx) })
 

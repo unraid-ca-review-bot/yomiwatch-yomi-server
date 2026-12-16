@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -158,36 +159,50 @@ type enricher interface {
 // API waits for this round (and vice versa). Each scan's outcome goes to
 // the event log ev (nil: none).
 func scanAll(ctx context.Context, d *sql.DB, sc libraryScanner, m enricher, ev *events.Log, l *slog.Logger) {
+	scanDue(ctx, d, sc, m, ev, l, nil)
+}
+
+// scanDue scans the libraries due reports true for (nil: all) and then
+// enriches and runs the follow-ups, also when none was due; it returns the
+// ids it scanned (not the busy ones). onDone is as for scanLibraries.
+func scanDue(ctx context.Context, d *sql.DB, sc libraryScanner, m enricher, ev *events.Log, l *slog.Logger, due func(id int64) bool,
+	onDone ...func(id int64, res scan.Result)) []int64 {
 	if ctx.Err() != nil {
-		return
+		return nil
 	}
 	rows, err := d.QueryContext(ctx, `SELECT id FROM libraries ORDER BY id`)
 	if err != nil {
 		l.Warn("reading libraries failed", "err", err)
-		return
+		return nil
 	}
-	var ids []int64
+	var all, ids []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
 			l.Warn("reading libraries failed", "err", err)
-			return
+			return nil
 		}
-		ids = append(ids, id)
+		all = append(all, id)
+		if due == nil || due(id) {
+			ids = append(ids, id)
+		}
 	}
 	rows.Close()
-	if len(ids) == 0 {
-		return
+	if len(all) == 0 {
+		return nil
 	}
-	scanLibraries(ctx, sc, m, ev, ids, l, true)
+	busy := scanLibraries(ctx, sc, m, ev, ids, l, true, onDone...)
+	return slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(busy, id) })
 }
 
 // scanLibraries scans ids one after the other, then enriches with TMDB and
 // runs the follow-ups (as scanAll does); it returns the ids skipped because
 // they were already being scanned. Unless always is set, nothing is
-// enriched when no library was scanned (all were busy).
-func scanLibraries(ctx context.Context, sc libraryScanner, m enricher, ev *events.Log, ids []int64, l *slog.Logger, always bool) (busy []int64) {
+// enriched when no library was scanned (all were busy). onDone, when
+// given, gets the result of each library scanned without an error.
+func scanLibraries(ctx context.Context, sc libraryScanner, m enricher, ev *events.Log, ids []int64, l *slog.Logger, always bool,
+	onDone ...func(id int64, res scan.Result)) (busy []int64) {
 	var follow []*events.ScanFollowUp
 	scanned := 0
 	for _, id := range ids {
@@ -222,6 +237,9 @@ func scanLibraries(ctx context.Context, sc libraryScanner, m enricher, ev *event
 		}
 		l.Info("scan done", "library", id, "added", res.Added, "updated", res.Updated,
 			"removed", res.Removed, "problems", res.Problems)
+		for _, f := range onDone {
+			f(id, res)
+		}
 	}
 	if (scanned == 0 && !always) || ctx.Err() != nil {
 		return busy
@@ -275,12 +293,34 @@ func enrich(ctx context.Context, m enricher, l *slog.Logger) {
 	}
 }
 
-// scanLoop scans right away and then every interval, until ctx is done.
-func scanLoop(ctx context.Context, d *sql.DB, sc libraryScanner, m enricher, ev *events.Log, interval time.Duration, l *slog.Logger) {
+// scanLoop scans right away and then every interval, until ctx is done. A
+// library the watcher covers (covered; nil: none) gets its full scan only
+// once per fullEvery, as a safety net: the watcher already scans it after a
+// change, and walking every folder every 15 minutes kept the disks of an
+// Unraid array busy. When that safety-net scan finds changes, the watcher
+// missed them: the library is then scanned every interval again until the
+// server restarts. TMDB enrichment and the follow-ups run every interval.
+func scanLoop(ctx context.Context, d *sql.DB, sc libraryScanner, m enricher, ev *events.Log, interval, fullEvery time.Duration,
+	covered func(id int64) bool, l *slog.Logger) {
+	last := map[int64]time.Time{}
+	distrust := map[int64]bool{}
+	trusted := func(id int64) bool { return covered != nil && covered(id) && !distrust[id] }
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
-		scanAll(ctx, d, sc, m, ev, l)
+		now := time.Now()
+		missed := func(id int64, res scan.Result) {
+			if !last[id].IsZero() && trusted(id) && res.Added+res.Updated+res.Removed > 0 {
+				distrust[id] = true
+				l.Warn("the library watcher missed changes; this library is scanned every 15 minutes again", "library", id,
+					"added", res.Added, "updated", res.Updated, "removed", res.Removed)
+			}
+		}
+		for _, id := range scanDue(ctx, d, sc, m, ev, l, func(id int64) bool {
+			return !trusted(id) || now.Sub(last[id]) >= fullEvery
+		}, missed) {
+			last[id] = now
+		}
 		select {
 		case <-ctx.Done():
 			return

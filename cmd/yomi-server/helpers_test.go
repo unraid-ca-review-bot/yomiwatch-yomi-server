@@ -174,6 +174,8 @@ type fakeScanner struct {
 	err    error          // the error for library fail (default "folder unreadable")
 	before func()         // runs at the start of every scan
 	onScan func(id int64) // runs during a successful scan
+	// noChange: a scan finds nothing new (else every scan adds one title)
+	noChange bool
 }
 
 func (f *fakeScanner) ScanTitle(ctx context.Context, id int64) (scan.Result, error) {
@@ -203,6 +205,9 @@ func (f *fakeScanner) ScanLibrary(ctx context.Context, id int64) (scan.Result, e
 	}
 	if f.onScan != nil {
 		f.onScan(id)
+	}
+	if f.noChange {
+		return scan.Result{}, nil
 	}
 	return scan.Result{Added: 1}, nil
 }
@@ -390,7 +395,7 @@ func TestScanLoop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		scanLoop(ctx, d, sc, m, nil, 20*time.Millisecond, slog.New(slog.DiscardHandler))
+		scanLoop(ctx, d, sc, m, nil, 20*time.Millisecond, time.Hour, nil, slog.New(slog.DiscardHandler))
 		close(done)
 	}()
 	// One round right away, then periodically.
@@ -564,4 +569,104 @@ func TestScanLibrariesQueuesNewSubtitles(t *testing.T) {
 	if len(busy.queued) != 0 {
 		t.Fatalf("queued %v without a scan", busy.queued)
 	}
+}
+
+// A library the watcher covers gets a full scan at the start and then only
+// once per fullEvery; the others every interval. TMDB enrichment runs every
+// round all the same.
+func TestScanLoopSkipsCoveredLibraries(t *testing.T) {
+	d := testDB(t)
+	addLibraries(t, d) // ids 1 (Movies) and 2 (Series)
+	sc, m := &fakeScanner{noChange: true}, &fakeMatcher{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		scanLoop(ctx, d, sc, m, nil, 20*time.Millisecond, time.Hour, func(id int64) bool { return id == 1 }, slog.New(slog.DiscardHandler))
+		close(done)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for m.count() < 4 {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d rounds after 5 s", m.count())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	per := map[int64]int{}
+	for _, id := range sc.calls {
+		per[id]++
+	}
+	if per[1] != 1 || per[2] < 4 {
+		t.Fatalf("scans per library %v, want 1 of the covered one and one per round of the other", per)
+	}
+}
+
+// When the safety-net scan of a covered library finds changes, the watcher
+// missed them: that library is scanned every interval again, with a warning.
+// One that finds nothing stays covered.
+func TestScanLoopDistrustsAWatcherThatMissedChanges(t *testing.T) {
+	for name, tc := range map[string]struct {
+		noChange bool
+		wantMany bool
+	}{
+		"missed changes": {false, true},
+		"nothing missed": {true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := testDB(t)
+			addLibraries(t, d)
+			sc, m := &fakeScanner{noChange: tc.noChange}, &fakeMatcher{}
+			var logs bytes.Buffer
+			var mu sync.Mutex
+			l := slog.New(slog.NewTextHandler(&lockedWriter{w: &logs, mu: &mu}, nil))
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			// The full scan is due again after 30 ms: the second scan of library 1
+			// is the safety net.
+			go func() {
+				scanLoop(ctx, d, sc, m, nil, 10*time.Millisecond, 30*time.Millisecond, func(id int64) bool { return id == 1 }, l)
+				close(done)
+			}()
+			deadline := time.Now().Add(5 * time.Second)
+			for m.count() < 15 {
+				if time.Now().After(deadline) {
+					t.Fatalf("only %d rounds after 5 s", m.count())
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			cancel()
+			<-done
+			sc.mu.Lock()
+			per := map[int64]int{}
+			for _, id := range sc.calls {
+				per[id]++
+			}
+			rounds := per[2]
+			sc.mu.Unlock()
+			many := per[1] > rounds/2
+			if many != tc.wantMany {
+				t.Fatalf("library 1 scanned %d times in %d rounds", per[1], rounds)
+			}
+			mu.Lock()
+			warned := strings.Contains(logs.String(), "the library watcher missed changes")
+			mu.Unlock()
+			if warned != tc.wantMany {
+				t.Fatalf("warning %v: %s", warned, logs.String())
+			}
+		})
+	}
+}
+
+type lockedWriter struct {
+	w  *bytes.Buffer
+	mu *sync.Mutex
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }

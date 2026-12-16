@@ -365,3 +365,35 @@ func TestWatchDroppedBehindItsBack(t *testing.T) {
 	write(t, filepath.Join(l1.Path, "b.mkv"), "x")
 	waitScan(t, h.scans, 1, 2*time.Second)
 }
+
+// A library counts as covered when all its folders are watched and its file
+// system reports changes; then the periodic full scan can be rare.
+func TestCovered(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good")
+	nfs := filepath.Join(dir, "nfs")
+	os.MkdirAll(filepath.Join(good, "Dune (2021)"), 0o755)
+	os.MkdirAll(nfs, 0o755)
+	missing := filepath.Join(dir, "missing") // cannot be watched
+	rec := &recorder{}
+	w := New(fixed(Library{ID: 1, Path: good}, Library{ID: 2, Path: nfs}, Library{ID: 3, Path: missing}),
+		func(context.Context, int64) bool { return false }, slog.New(rec),
+		Options{Quiet: quiet, MaxWait: maxWait, Reports: func(p string) bool { return p != nfs }})
+	if w.Covered(1) {
+		t.Fatal("covered before the watcher runs")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(2 * time.Second)
+	for !w.Covered(1) {
+		if time.Now().After(deadline) {
+			t.Fatal("library 1 not covered")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if w.Covered(2) || w.Covered(3) || w.Covered(4) {
+		t.Errorf("covered: nfs %v, missing %v, unknown %v", w.Covered(2), w.Covered(3), w.Covered(4))
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,6 +28,9 @@ type Options struct {
 	Quiet   time.Duration // 0: 30 s
 	MaxWait time.Duration // 0: 5 min
 	Reload  time.Duration // 0: 15 min; also reloads on Reload()
+	// Reports tells whether changes below a library's path reach the
+	// watcher; nil: by its file system type (pathReportsChanges).
+	Reports func(path string) bool
 }
 
 type pending struct{ first, last time.Time }
@@ -44,6 +48,11 @@ type Watcher struct {
 	dirs    map[int64]map[string]bool // watched folders per library
 	changed map[int64]*pending
 	loaded  bool
+
+	// covered: the libraries whose folders are all watched on a file system
+	// that reports changes (set by load, read by Covered).
+	covMu   sync.Mutex
+	covered map[int64]bool
 }
 
 // New returns a watcher. scan returns true when the library was busy (already
@@ -58,6 +67,9 @@ func New(libraries func(ctx context.Context) ([]Library, error), scan func(ctx c
 	if o.Reload == 0 {
 		o.Reload = 15 * time.Minute
 	}
+	if o.Reports == nil {
+		o.Reports = pathReportsChanges
+	}
 	return &Watcher{
 		libraries: libraries,
 		scan:      scan,
@@ -67,6 +79,16 @@ func New(libraries func(ctx context.Context) ([]Library, error), scan func(ctx c
 		dirs:      map[int64]map[string]bool{},
 		changed:   map[int64]*pending{},
 	}
+}
+
+// Covered reports whether library id is fully watched on a file system that
+// reports changes: a new or changed file then shows up through the watcher,
+// so a periodic full scan is only a safety net. False until Run has loaded
+// the libraries, and when the watcher cannot run.
+func (w *Watcher) Covered(id int64) bool {
+	w.covMu.Lock()
+	defer w.covMu.Unlock()
+	return w.covered[id]
 }
 
 // Reload makes Run reload the libraries and their watches. It does not block
@@ -311,8 +333,11 @@ func (w *Watcher) load(ctx context.Context) {
 		}
 	}
 	folders := 0
+	covered := map[int64]bool{}
 	for _, l := range w.libs {
-		if err := w.watchTree(l.ID, l.Path); err != nil {
+		err := w.watchTree(l.ID, l.Path)
+		covered[l.ID] = err == nil && w.o.Reports(l.Path)
+		if err != nil {
 			attrs := []any{"library", l.ID, "err", err}
 			if errors.Is(err, syscall.ENOSPC) {
 				attrs = append(attrs, "hint", "raise fs.inotify.max_user_watches on the host")
@@ -321,9 +346,19 @@ func (w *Watcher) load(ctx context.Context) {
 		}
 		folders += len(w.dirs[l.ID])
 	}
+	w.covMu.Lock()
+	w.covered = covered
+	w.covMu.Unlock()
 	if !w.loaded {
 		w.loaded = true
-		w.log.Info("library watcher started", "libraries", len(w.libs), "folders", folders)
+		n := 0
+		for _, c := range covered {
+			if c {
+				n++
+			}
+		}
+		w.log.Info("library watcher started", "libraries", len(w.libs), "folders", folders,
+			"covered", n) // covered: fully scanned once a day instead of every 15 minutes
 	} else {
 		w.log.Debug("library watcher reloaded", "libraries", len(w.libs), "folders", folders)
 	}
