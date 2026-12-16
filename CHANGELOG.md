@@ -5,6 +5,8 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-16
+
 ### Changes & Improvements
 
 - **Libraries are no longer scanned in full every 15 minutes.** Yomi already notices new, changed and removed files within half a minute; a library on a local disk or an Unraid share is now scanned in full only once a day as a safety net, so your disks are left alone. Network storage (NFS, SMB) keeps the scan every 15 minutes, and so does a library where the daily scan finds something Yomi missed.
