@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yomiwatch/yomi-server/internal/lowprio"
 	"github.com/yomiwatch/yomi-server/internal/probe"
 	"github.com/yomiwatch/yomi-server/internal/proccost"
 	"github.com/yomiwatch/yomi-server/internal/subsync"
@@ -110,6 +111,9 @@ func (s Source) extract(ctx context.Context, path string, index, channels int) (
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	// Background work, like the other analyses: the lowest CPU and I/O
+	// priority, so playback and the rest of the host go first.
+	lowprio.Process(cmd.Process.Pid)
 	iv, derr := Detect(out)
 	if derr != nil {
 		_ = out.Close()
