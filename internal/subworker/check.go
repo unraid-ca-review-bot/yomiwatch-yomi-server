@@ -124,6 +124,13 @@ func (r *runState) speech(ctx context.Context, f catalog.File) ([]subsync.Interv
 	if c, ok := r.speeches[f.ID]; ok {
 		return c.speech, c.err
 	}
+	if r.w.cfg.CachedSpeech != nil {
+		// Kept from an earlier run: nothing to decode, so no reason to wait.
+		if sp, ok := r.w.cfg.CachedSpeech(f.ID, f.Path, f.Info); ok {
+			r.speeches[f.ID] = speechResult{sp, nil}
+			return sp, nil
+		}
+	}
 	var sp []subsync.Interval
 	var err error
 	mctx, meter := proccost.Start(ctx)
@@ -156,7 +163,10 @@ func (r *runState) speech(ctx context.Context, f catalog.File) ([]subsync.Interv
 func (r *runState) waiting(fileID int64) error {
 	if !r.waited {
 		r.waited = true
-		r.w.log.Info("checking subtitles against the audio waits while someone is watching; the next run goes on", "file", fileID)
+		r.w.log.Info("checking subtitles against the audio waits while someone is watching; a run goes on once nobody watches", "file", fileID)
+		r.w.mu.Lock()
+		r.w.waited = true
+		r.w.mu.Unlock()
 	}
 	return errWatching
 }

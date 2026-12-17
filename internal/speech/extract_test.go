@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -131,6 +132,72 @@ func TestSpeechCacheKeyedOnSizeAndMtime(t *testing.T) {
 	// No audio: nil, nil, no ffmpeg.
 	if iv, err := src.Speech(context.Background(), 7, video, probe.Info{}); iv != nil || err != nil || count() != 2 {
 		t.Fatalf("no audio: %v %v", iv, err)
+	}
+}
+
+func TestSpeechCacheKeyedOnTrack(t *testing.T) {
+	dir := t.TempDir()
+	pcm := filepath.Join(dir, "audio.pcm")
+	writePCM(t, pcm)
+	calls := filepath.Join(dir, "calls")
+	ff := fakeFFmpeg(t, "echo \"$@\" >> '"+calls+"'\ncat '"+pcm+"'\n")
+	video := filepath.Join(dir, "v.mkv")
+	if err := os.WriteFile(video, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(dir, "cache")
+	src := Source{FFmpeg: ff, CacheDir: func(int64) string { return cache }}
+	count := func() int {
+		b, _ := os.ReadFile(calls)
+		return strings.Count(string(b), "\n")
+	}
+	one := probe.Info{Audio: []probe.Audio{{Index: 1, Channels: 2}}}
+	two := probe.Info{Audio: []probe.Audio{{Index: 1, Channels: 2}, {Index: 2, Channels: 2, Default: true}}}
+
+	if _, ok := src.Cached(7, video, one); ok {
+		t.Fatal("cached before any detection")
+	}
+	if _, err := src.Speech(context.Background(), 7, video, one); err != nil || count() != 1 {
+		t.Fatalf("first: calls=%d err=%v", count(), err)
+	}
+	if iv, ok := src.Cached(7, video, one); !ok || len(iv) == 0 || count() != 1 {
+		t.Fatalf("cached: %v %v calls=%d", iv, ok, count())
+	}
+	// Another track chosen: not the kept speech.
+	if _, ok := src.Cached(7, video, two); ok {
+		t.Fatal("cached for another track")
+	}
+	if _, err := src.Speech(context.Background(), 7, video, two); err != nil || count() != 2 {
+		t.Fatalf("other track: calls=%d err=%v", count(), err)
+	}
+	// No audio: nothing to decode.
+	if iv, ok := src.Cached(7, video, probe.Info{}); !ok || iv != nil {
+		t.Fatalf("no audio: %v %v", iv, ok)
+	}
+}
+
+func TestSpeechCacheWithoutTrackStillCounts(t *testing.T) {
+	dir := t.TempDir()
+	video := filepath.Join(dir, "v.mkv")
+	if err := os.WriteFile(video, []byte("video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(dir, "cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := fmt.Sprintf(`{"size":%d,"mtime":%d,"intervals":[[1000,2000]]}`, st.Size(), st.ModTime().UnixNano())
+	if err := os.WriteFile(filepath.Join(cache, "speech.json"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := Source{FFmpeg: "/nonexistent", CacheDir: func(int64) string { return cache }}
+	iv, ok := src.Cached(7, video, probe.Info{Audio: []probe.Audio{{Index: 1, Channels: 2}}})
+	if !ok || len(iv) != 1 || iv[0].Start != time.Second {
+		t.Fatalf("cache written before the track was kept: %v %v", iv, ok)
 	}
 }
 

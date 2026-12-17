@@ -211,3 +211,56 @@ func TestQueuedNewWaitsWhileWatching(t *testing.T) {
 		t.Errorf("download %+v", d)
 	}
 }
+
+// Speech kept from an earlier detection decodes nothing: the check does
+// not wait while someone watches.
+func TestCachedSpeechDoesNotWait(t *testing.T) {
+	e := newEnv(t)
+	e.useSpeech()
+	item, f, p := e.movie("Dune", 1, probeNoRef, 1)
+	e.sidecar(f, filepath.Join(filepath.Dir(p), "Dune.nl.srt"), "nl", false, srt("SYNC", 30))
+	e.w.cfg.CachedSpeech = func(fileID int64, path string, info probe.Info) ([]subsync.Interval, bool) {
+		return []subsync.Interval{{Start: time.Second, End: 600 * time.Second}}, true
+	}
+	e.watchAt(item, e.now.Add(-10*time.Second))
+	e.run()
+	if s := one(t, e.subsOf(f), "sidecar"); s.Status != "in_sync" || e.speeches != 0 {
+		t.Errorf("sidecar %+v, speeches %d", s, e.speeches)
+	}
+}
+
+// What waited is picked up once nobody watches, not at the next run time.
+func TestRunAfterWatching(t *testing.T) {
+	e := newEnv(t)
+	e.useSpeech()
+	item, f, p := e.movie("Dune", 1, probeNoRef, 1)
+	e.sidecar(f, filepath.Join(filepath.Dir(p), "Dune.nl.srt"), "nl", false, srt("SYNC", 30))
+	pending := func() bool {
+		e.w.mu.Lock()
+		defer e.w.mu.Unlock()
+		return e.w.pendingAll
+	}
+	e.w.afterWatching(e.ctx)
+	if pending() {
+		t.Fatal("a run queued without anything waiting")
+	}
+	e.watchAt(item, e.now.Add(-10*time.Second))
+	e.run()
+	e.w.afterWatching(e.ctx)
+	if pending() {
+		t.Fatal("a run queued while someone still watches")
+	}
+	e.now = e.now.Add(2 * time.Minute)
+	e.w.afterWatching(e.ctx)
+	if !pending() {
+		t.Fatal("no run queued once nobody watches")
+	}
+	e.w.drain(e.ctx)
+	if s := one(t, e.subsOf(f), "sidecar"); s.Status != "in_sync" || e.speeches != 1 {
+		t.Errorf("after watching: %+v, speeches %d", s, e.speeches)
+	}
+	e.w.afterWatching(e.ctx)
+	if pending() {
+		t.Error("queued again after the run went on")
+	}
+}

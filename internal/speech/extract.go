@@ -27,8 +27,12 @@ type Source struct {
 }
 
 type speechCache struct {
-	Size      int64      `json:"size"`
-	Mtime     int64      `json:"mtime"`
+	Size  int64 `json:"size"`
+	Mtime int64 `json:"mtime"`
+	// Track is the index of the audio stream the speech comes from; nil
+	// in a cache written before it was kept (the track choice was the
+	// same then, so it still counts).
+	Track     *int       `json:"track,omitempty"`
 	Intervals [][2]int64 `json:"intervals"`
 }
 
@@ -70,32 +74,53 @@ func ffmpegArgs(path string, index, channels int) []string {
 // Speech returns the speech intervals of the video's audio, or nil, nil when
 // it has no audio.
 func (s Source) Speech(ctx context.Context, fileID int64, path string, info probe.Info) ([]subsync.Interval, error) {
+	k, iv, ok, err := s.cached(fileID, path, info)
+	if err != nil || ok {
+		return iv, err
+	}
+	if iv, err = s.extract(ctx, path, k.index, k.channels); err != nil {
+		return nil, err
+	}
+	if k.dir != "" {
+		_ = writeCache(k.dir, k.size, k.mtime, k.index, iv) // a cache is best effort
+	}
+	return iv, nil
+}
+
+// Cached returns what Speech would without decoding anything: the speech
+// kept for this version of the file and its audio track (nil, true
+// without audio). ok is false when Speech has to decode the audio.
+func (s Source) Cached(fileID int64, path string, info probe.Info) (iv []subsync.Interval, ok bool) {
+	_, iv, ok, err := s.cached(fileID, path, info)
+	return iv, ok && err == nil
+}
+
+// cacheKey is what a kept speech detection must match.
+type cacheKey struct {
+	dir             string
+	size, mtime     int64
+	index, channels int
+}
+
+func (s Source) cached(fileID int64, path string, info probe.Info) (cacheKey, []subsync.Interval, bool, error) {
 	index, channels, ok := AudioTrack(info)
 	if !ok {
-		return nil, nil
+		return cacheKey{}, nil, true, nil
 	}
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return cacheKey{}, nil, false, err
 	}
-	dir := ""
+	k := cacheKey{size: st.Size(), mtime: st.ModTime().UnixNano(), index: index, channels: channels}
 	if s.CacheDir != nil {
-		dir = s.CacheDir(fileID)
+		k.dir = s.CacheDir(fileID)
 	}
-	size, mtime := st.Size(), st.ModTime().UnixNano()
-	if dir != "" {
-		if iv, ok := readCache(filepath.Join(dir, cacheFile), size, mtime); ok {
-			return iv, nil
+	if k.dir != "" {
+		if iv, ok := readCache(filepath.Join(k.dir, cacheFile), k.size, k.mtime, k.index); ok {
+			return k, iv, true, nil
 		}
 	}
-	iv, err := s.extract(ctx, path, index, channels)
-	if err != nil {
-		return nil, err
-	}
-	if dir != "" {
-		_ = writeCache(dir, size, mtime, iv) // a cache is best effort
-	}
-	return iv, nil
+	return k, nil, false, nil
 }
 
 func (s Source) extract(ctx context.Context, path string, index, channels int) ([]subsync.Interval, error) {
@@ -145,13 +170,14 @@ func (t *Tail) Write(p []byte) (int, error) {
 
 func (t *Tail) String() string { return string(bytes.ToValidUTF8(t.b, nil)) }
 
-func readCache(file string, size, mtime int64) ([]subsync.Interval, bool) {
+func readCache(file string, size, mtime int64, track int) ([]subsync.Interval, bool) {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil, false
 	}
 	var c speechCache
-	if json.Unmarshal(b, &c) != nil || c.Size != size || c.Mtime != mtime {
+	if json.Unmarshal(b, &c) != nil || c.Size != size || c.Mtime != mtime ||
+		(c.Track != nil && *c.Track != track) {
 		return nil, false
 	}
 	var iv []subsync.Interval
@@ -161,8 +187,8 @@ func readCache(file string, size, mtime int64) ([]subsync.Interval, bool) {
 	return iv, true
 }
 
-func writeCache(dir string, size, mtime int64, iv []subsync.Interval) error {
-	c := speechCache{Size: size, Mtime: mtime, Intervals: [][2]int64{}}
+func writeCache(dir string, size, mtime int64, track int, iv []subsync.Interval) error {
+	c := speechCache{Size: size, Mtime: mtime, Track: &track, Intervals: [][2]int64{}}
 	for _, i := range iv {
 		c.Intervals = append(c.Intervals, [2]int64{i.Start.Milliseconds(), i.End.Milliseconds()})
 	}

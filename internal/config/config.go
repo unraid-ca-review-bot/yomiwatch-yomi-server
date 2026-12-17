@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"os"
 	"strconv"
@@ -62,9 +63,10 @@ type Config struct {
 	// /128). Empty: X-Forwarded-For only counts as before (TV API behind
 	// the custom URL).
 	TrustedProxies []netip.Prefix
-	Install        string   // YOMI_INSTALL: unraid, docker, synology or linux
-	UpdateURL      string   // YOMI_UPDATE_URL: where versions.json is fetched
-	Deprecated     []string // old names of renamed variables that are in use
+	Install        string     // YOMI_INSTALL: unraid, docker, synology or linux
+	UpdateURL      string     // YOMI_UPDATE_URL: where versions.json is fetched
+	LogLevel       slog.Level // YOMI_LOG_LEVEL: debug, info (default), warn or error
+	Deprecated     []string   // old names of renamed variables that are in use
 }
 
 // Load reads the configuration via getenv and validates it.
@@ -110,6 +112,14 @@ func Load(getenv func(string) string) (Config, error) {
 	c.BuiltinTMDBKey = str("YOMI_TMDB_KEY", "")
 	c.OpenSubtitlesKey = str("YOMI_OPENSUBTITLES_KEY", "")
 	c.ACMEStaging = str("YOMI_ACME_STAGING", "") == "1"
+	if v := str("YOMI_LOG_LEVEL", ""); v != "" {
+		switch strings.ToLower(v) {
+		case "debug", "info", "warn", "error":
+			_ = c.LogLevel.UnmarshalText([]byte(v))
+		default:
+			return Config{}, fmt.Errorf("YOMI_LOG_LEVEL must be debug, info, warn or error (got %q)", v)
+		}
+	}
 
 	num := func(k string, def, min, max int) (int, error) {
 		s := str(k, "")

@@ -5,6 +5,15 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### New Features
+
+- **Choose how much Yomi logs.** The new `YOMI_LOG_LEVEL` variable sets the log level: `debug` adds detail such as the cost of every file a background task handles, `warn` or `error` logs less. Without it Yomi logs as before.
+
+### Changes & Improvements
+
+- **Subtitles that waited for someone watching are checked right after.** A subtitle whose check against the audio waited because someone was watching is now checked a few minutes after watching stops, instead of at the next scheduled subtitle run. A video whose audio Yomi already read is checked at once, also while someone watches, because nothing needs to be read again.
+- **The kept audio of a video is only used for the same sound track.** Yomi remembers which sound track of a video it read for the subtitle check, and reads the audio again when another track would be chosen.
+
 ## [0.14.0] - 2026-12-16
 
 ### Changes & Improvements

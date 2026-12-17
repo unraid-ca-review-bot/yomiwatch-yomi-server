@@ -45,6 +45,10 @@ type Config struct {
 	// no audio), to check subtitles of a video without a reference
 	// subtitle against; nil: audio sync unavailable.
 	Speech func(ctx context.Context, fileID int64, path string, info probe.Info) ([]subsync.Interval, error)
+	// CachedSpeech returns what Speech would without decoding (the
+	// speech kept for this version of the file), ok false when Speech has
+	// to decode; nil: nothing is kept.
+	CachedSpeech func(fileID int64, path string, info probe.Info) (iv []subsync.Interval, ok bool)
 	// Providers are the subtitle providers compiled in, in their default
 	// order; the settings choose which are on and their order.
 	Providers []subprovider.Provider
@@ -85,6 +89,9 @@ type Worker struct {
 	// not QueueNew: their run does not wait while someone watches.
 	asked   map[int64]bool
 	running bool
+	// waited: a run's speech detection waited because someone watched;
+	// once nobody watches a run goes on with it (see Run).
+	waited bool
 
 	// newMu guards the watermark of QueueNew: the newest added_at it saw
 	// (at first the worker's creation time) and the items it queued with
@@ -186,8 +193,26 @@ func (w *Worker) Run(ctx context.Context) {
 			w.mu.Unlock()
 		}
 		prev = now
+		w.afterWatching(ctx)
 		w.drain(ctx)
 	}
+}
+
+// afterWatching queues a run once nobody watches when a run's speech
+// detection waited for that, so the subtitles it skipped are checked
+// soon after, not at the next run time.
+func (w *Worker) afterWatching(ctx context.Context) {
+	w.mu.Lock()
+	waited := w.waited
+	w.mu.Unlock()
+	if !waited || w.watching(ctx) {
+		return
+	}
+	w.mu.Lock()
+	w.waited = false
+	w.pendingAll = true
+	w.mu.Unlock()
+	w.log.Info("nobody is watching any more; the subtitle run goes on with what waited")
 }
 
 func (w *Worker) times(ctx context.Context) []string { return subsettings.Times(w.getter(ctx)) }

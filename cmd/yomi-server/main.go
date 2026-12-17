@@ -131,7 +131,7 @@ func main() {
 	// so it can be read back after the container's own output is gone (a
 	// new container after an update, a restart).
 	logs := logfile.New(filepath.Join(cfg.ConfigDir, "logs"), logKeepDays, time.Local, nil)
-	log = slog.New(slog.NewJSONHandler(io.MultiWriter(logs, os.Stderr), nil))
+	log = slog.New(slog.NewJSONHandler(io.MultiWriter(logs, os.Stderr), &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(log)
 	if err := run(cfg, log); err != nil {
 		var pe *portInUseError
@@ -299,16 +299,18 @@ func run(cfg config.Config, log *slog.Logger) error {
 	subProviders := []subprovider.Provider{
 		opensubtitles.NewProvider(cmp.Or(cfg.OpenSubtitlesKey, builtinOpenSubtitlesKey), "Yomi v"+version),
 	}
+	// Subtitles of a video without a reference subtitle are checked
+	// against its speech, cached in the worker's folder of the file.
+	speechSource := speech.Source{FFmpeg: cfg.FFmpeg, CacheDir: func(id int64) string {
+		return subworker.SubtitleDir(cfg.ConfigDir, id)
+	}}
 	subWorker := subworker.New(subworker.Config{
 		DB: database, ReadDB: readDB, ConfigDir: cfg.ConfigDir,
 		Extract: func(ctx context.Context, fileID int64, path string, index int) ([]byte, error) {
 			return api.SubtitleVTT(ctx, fileID, path, index)
 		},
-		// Subtitles of a video without a reference subtitle are checked
-		// against its speech, cached in the worker's folder of the file.
-		Speech: speech.Source{FFmpeg: cfg.FFmpeg, CacheDir: func(id int64) string {
-			return subworker.SubtitleDir(cfg.ConfigDir, id)
-		}}.Speech,
+		Speech:           speechSource.Speech,
+		CachedSpeech:     speechSource.Cached,
 		Providers:        subProviders,
 		MetadataLanguage: func(context.Context) string { return api.MetadataLanguage() },
 		Events:           eventLog, Logger: log,

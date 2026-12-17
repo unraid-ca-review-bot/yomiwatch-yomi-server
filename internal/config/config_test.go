@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
@@ -206,5 +207,20 @@ func TestUpdateURLDefault(t *testing.T) {
 	c, _ = Load(env(map[string]string{"YOMI_UPDATE_URL": "http://localhost:1/v.json"}))
 	if c.UpdateURL != "http://localhost:1/v.json" {
 		t.Fatal(c.UpdateURL)
+	}
+}
+
+func TestLogLevel(t *testing.T) {
+	for v, want := range map[string]slog.Level{"": slog.LevelInfo, "debug": slog.LevelDebug, "DEBUG": slog.LevelDebug,
+		"info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError} {
+		c, err := Load(env(map[string]string{"YOMI_LOG_LEVEL": v}))
+		if err != nil || c.LogLevel != want {
+			t.Errorf("%q: %v %v, want %v", v, c.LogLevel, err, want)
+		}
+	}
+	for _, v := range []string{"verbose", "debug-4", "2"} {
+		if _, err := Load(env(map[string]string{"YOMI_LOG_LEVEL": v})); err == nil || !strings.Contains(err.Error(), "YOMI_LOG_LEVEL") {
+			t.Errorf("%q: %v", v, err)
+		}
 	}
 }
