@@ -614,7 +614,7 @@ func (c *Catalog) continueWatching(ctx context.Context, profileID int64, skip ma
 	}
 	var entries []entry
 	movies, err := c.query(ctx, profileID,
-		`WHERE i.kind = 'movie' AND p.position_s > 0 AND p.watched = 0 AND `+playableCond+`
+		`WHERE i.kind = 'movie' AND p.position_s > 0 AND p.position_s < p.duration_s AND `+playableCond+`
 		 ORDER BY p.updated_at DESC, i.id DESC LIMIT ?`, rowLimit)
 	if err != nil {
 		return nil, err
@@ -693,7 +693,13 @@ func hasProgress(eps []Item) bool {
 }
 
 func unfinished(e Item) bool {
-	return e.Progress != nil && !e.Progress.Watched && e.Progress.PositionS > 0
+	return e.Progress != nil && e.Progress.inProgress()
+}
+
+// inProgress: started and not finished (a finished item's position is at
+// its end, see SaveProgress), also when watched before.
+func (p *Progress) inProgress() bool {
+	return p.PositionS > 0 && p.PositionS < p.DurationS
 }
 
 // regularEpisodes leaves out season 0 (specials and unrecognised files),
@@ -739,7 +745,10 @@ func nextEpisode(eps []Item) *Item {
 }
 
 // SaveProgress stores a profile's position in a movie or episode. From
-// 90 % on, or from a certain credits segment on, the item counts as watched (and stays so).
+// 90 % on, or from a certain credits segment on, the item counts as watched
+// (and stays so) and its position goes to the end: finished, it starts
+// over. A position before the end is "in progress" (inProgress), also for
+// an item watched before, so watching it again resumes where it stopped.
 func (c *Catalog) SaveProgress(ctx context.Context, profileID, itemID int64, positionS, durationS float64) error {
 	if !finite(positionS) || !finite(durationS) || positionS < 0 || durationS <= 0 {
 		return ErrInvalidProgress
@@ -757,6 +766,9 @@ func (c *Catalog) SaveProgress(ctx context.Context, profileID, itemID int64, pos
 		watched = 1
 	} else if c.atCredits(ctx, itemID, positionS, durationS) {
 		watched = 1
+	}
+	if watched == 1 {
+		positionS = durationS
 	}
 	if _, err := c.db.ExecContext(ctx, `INSERT INTO progress(profile_id, item_id, position_s, duration_s, watched, updated_at)
 		VALUES(?, ?, ?, ?, ?, ?)

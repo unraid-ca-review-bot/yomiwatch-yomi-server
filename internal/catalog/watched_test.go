@@ -178,3 +178,77 @@ func TestSetWatchedAgeAndUnknown(t *testing.T) {
 		t.Fatal("hidden progress removed")
 	}
 }
+
+// Watching a watched movie again: it stays watched, resumes where it
+// stopped and is in continue watching until it is finished again.
+func TestWatchAgainMovie(t *testing.T) {
+	c, s := newSeed(t)
+	ctx := t.Context()
+	pid := s.profile("Anna")
+	f := s.movie("Alpha")
+	if err := c.SaveProgress(ctx, pid, f, 5500, 6000); err != nil { // finished
+		t.Fatal(err)
+	}
+	d, err := c.Detail(ctx, pid, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := d.Progress; p == nil || !p.Watched || p.PositionS != 6000 {
+		t.Fatalf("finished: %+v (want the position at the end)", p)
+	}
+	if err := c.SaveProgress(ctx, pid, f, 1200, 6000); err != nil { // again
+		t.Fatal(err)
+	}
+	d, _ = c.Detail(ctx, pid, f)
+	if p := d.Progress; p == nil || !p.Watched || p.PositionS != 1200 {
+		t.Fatalf("watching again: %+v", p)
+	}
+	h, _ := c.Home(ctx, pid)
+	if got := ids(h.ContinueWatching); len(got) != 1 || got[0] != f {
+		t.Fatalf("continueWatching = %v, want [%d]", got, f)
+	}
+	if err := c.SaveProgress(ctx, pid, f, 5600, 6000); err != nil { // finished again
+		t.Fatal(err)
+	}
+	h, _ = c.Home(ctx, pid)
+	if len(h.ContinueWatching) != 0 {
+		t.Fatalf("finished again but in continueWatching: %v", ids(h.ContinueWatching))
+	}
+}
+
+// Marked watched, then started: the same.
+func TestWatchAgainAfterMarking(t *testing.T) {
+	c, s := newSeed(t)
+	ctx := t.Context()
+	pid := s.profile("Anna")
+	f := s.movie("Alpha")
+	if err := c.SetWatched(ctx, pid, f, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SaveProgress(ctx, pid, f, 300, 6000); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := c.Home(ctx, pid)
+	if got := ids(h.ContinueWatching); len(got) != 1 || got[0] != f || !h.ContinueWatching[0].Progress.Watched {
+		t.Fatalf("continueWatching = %v", ids(h.ContinueWatching))
+	}
+}
+
+// Watching an episode of a finished series again continues with it.
+func TestWatchAgainEpisode(t *testing.T) {
+	c, s := newSeed(t)
+	ctx := t.Context()
+	pid := s.profile("Anna")
+	series, eps := s.series("Show", 2)
+	if err := c.SetWatched(ctx, pid, series, true); err != nil {
+		t.Fatal(err)
+	}
+	s.tick()
+	if err := c.SaveProgress(ctx, pid, eps[0], 100, 2000); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := c.Home(ctx, pid)
+	if got := ids(h.ContinueWatching); len(got) != 1 || got[0] != eps[0] {
+		t.Fatalf("continueWatching = %v, want [%d]", got, eps[0])
+	}
+}

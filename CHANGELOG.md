@@ -5,6 +5,10 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- **Fixed: watching a watched film or episode again did not remember where you stopped.** It now resumes where you stopped and shows up in Continue watching, while it stays marked as watched; once you finish it again it starts from the beginning next time. This works in the web app and, after updating them, on the TV and in the iPhone app.
+
 ## [0.15.0] - 2026-12-17
 
 ### New Features

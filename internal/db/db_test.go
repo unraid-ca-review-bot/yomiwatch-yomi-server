@@ -1793,3 +1793,32 @@ func TestMigrateSubtitleCheckNote(t *testing.T) {
 		t.Fatalf("subtitles %v, want %v", got, want)
 	}
 }
+
+func TestMigrationV32FinishedAtTheEnd(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "yomi.db")
+	old := openAt(t, path, 31)
+	for _, s := range []string{
+		`INSERT INTO libraries(id, kind, path) VALUES(1, 'movies', '/m')`,
+		`INSERT INTO items(id, kind, library_id, title) VALUES(1, 'movie', 1, 'A'), (2, 'movie', 1, 'B'), (3, 'movie', 1, 'C'), (4, 'movie', 1, 'D'), (5, 'movie', 1, 'E')`,
+		`INSERT INTO profiles(id, name) VALUES(1, 'P')`,
+		// finished at 95 %, at credits (85 %), watched again to 30 %, in progress, marked without a duration
+		`INSERT INTO progress(profile_id, item_id, position_s, duration_s, watched, updated_at) VALUES
+			(1, 1, 950, 1000, 1, 1), (1, 2, 850, 1000, 1, 1), (1, 3, 300, 1000, 1, 1), (1, 4, 400, 1000, 0, 1), (1, 5, 0, 0, 1, 1)`,
+	} {
+		if _, err := old.Exec(s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	old.Close()
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for item, want := range map[int]float64{1: 1000, 2: 1000, 3: 300, 4: 400, 5: 0} {
+		var pos float64
+		if err := d.QueryRow(`SELECT position_s FROM progress WHERE item_id = ?`, item).Scan(&pos); err != nil || pos != want {
+			t.Errorf("item %d: position %v, %v; want %v", item, pos, err, want)
+		}
+	}
+}
