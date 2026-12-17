@@ -5,6 +5,8 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-17
+
 ### New Features
 
 - **Choose how much Yomi logs.** The new `YOMI_LOG_LEVEL` variable sets the log level: `debug` adds detail such as the cost of every file a background task handles, `warn` or `error` logs less. Without it Yomi logs as before.
