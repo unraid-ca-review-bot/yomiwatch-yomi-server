@@ -254,6 +254,7 @@
   "devices.empty": "Er zijn nog geen gekoppelde apparaten.",
   "devices.tv": "Tv",
   "devices.browser": "Browser",
+  "devices.app": "App",
   "devices.allProfiles": "alle profielen",
   "devices.lockedTo": "vast op profiel {name}",
   "devices.thisDevice": "dit apparaat",

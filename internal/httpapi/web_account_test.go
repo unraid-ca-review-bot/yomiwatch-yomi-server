@@ -18,6 +18,7 @@ type testWebDevice struct {
 	LockedProfileName *string `json:"lockedProfileName"`
 	Current           bool    `json:"current"`
 	Username          *string `json:"username"`
+	App               bool    `json:"app"`
 	CanRemove         bool    `json:"canRemove"`
 	CanLock           bool    `json:"canLock"`
 }
@@ -462,6 +463,34 @@ func TestUserRemovesOwnBrowserDevice(t *testing.T) {
 	if e.deviceExists(ds[0].ID) {
 		t.Fatal("device still there")
 	}
+}
+
+// A manager's own other browsers and app sessions can be removed, as DELETE allows; the app
+// session is marked as one.
+func TestManagerRemovesOwnOtherDevices(t *testing.T) {
+	e := newEnv(t)
+	hh := e.household("Home")
+	e.newUser("mgr", hh, 0, true)
+	e.appToken("mgr", userPassword)
+	e.webCookie("mgr")
+	ck := e.webCookie("mgr")
+	ds := e.listWebDevices(ck)
+	if len(ds) != 3 {
+		t.Fatalf("devices = %+v", ds)
+	}
+	apps := 0
+	for _, d := range ds {
+		if !d.CanRemove {
+			t.Fatalf("own device not removable: %+v", d)
+		}
+		if d.App {
+			apps++
+		}
+	}
+	if apps != 1 {
+		t.Fatalf("app devices = %d, want 1: %+v", apps, ds)
+	}
+	wantStatus(t, e.webDo("DELETE", "/devices/"+itoa(ds[0].ID), nil, withCookie(ck)), http.StatusNoContent)
 }
 
 func TestAdminBrowserCannotBeRemovedInList(t *testing.T) {

@@ -175,8 +175,10 @@ type webDeviceJSON struct {
 	LastSeen          time.Time `json:"lastSeen"`
 	Current           bool      `json:"current"`
 	Username          *string   `json:"username"` // of a browser device
-	CanRemove         bool      `json:"canRemove"`
-	CanLock           bool      `json:"canLock"`
+	// App: a browser device signed in through a Yomi app (the iPhone app), not a web browser.
+	App       bool `json:"app"`
+	CanRemove bool `json:"canRemove"`
+	CanLock   bool `json:"canLock"`
 }
 
 // pairedTVWhere is the SQL condition (on devices d) for a TV that counts
@@ -194,7 +196,8 @@ func pairedTVWhere(u users.User) (string, []any) {
 // TVs they paired themselves.
 func (a *API) webDevices(w http.ResponseWriter, r *http.Request) {
 	wu := currentUser(r)
-	q := `SELECT d.id, d.name, d.kind, d.locked_profile_id, p.name, d.last_seen, u.username
+	q := `SELECT d.id, d.name, d.kind, d.locked_profile_id, p.name, d.last_seen, u.username, d.user_id,
+	             EXISTS(SELECT 1 FROM user_sessions s WHERE s.device_id = d.id AND s.app = 1)
 	      FROM devices d LEFT JOIN users u ON u.id = d.user_id
 	      LEFT JOIN profiles p ON p.id = d.locked_profile_id `
 	var args []any
@@ -213,12 +216,14 @@ func (a *API) webDevices(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	out := []webDeviceJSON{}
+	// Whose browser device each one is, by index in out.
+	owners := []sql.NullInt64{}
 	for rows.Next() {
 		var d webDeviceJSON
-		var locked sql.NullInt64
+		var locked, owner sql.NullInt64
 		var seen int64
 		var lockedName, username sql.NullString
-		if err := rows.Scan(&d.ID, &d.Name, &d.Kind, &locked, &lockedName, &seen, &username); err != nil {
+		if err := rows.Scan(&d.ID, &d.Name, &d.Kind, &locked, &lockedName, &seen, &username, &owner, &d.App); err != nil {
 			a.internal(w, err)
 			return
 		}
@@ -236,15 +241,18 @@ func (a *API) webDevices(w http.ResponseWriter, r *http.Request) {
 		d.CanRemove = true // listed only what the user may remove (or, for a manager, see)
 		d.CanLock = managesHousehold(wu.user) && d.Kind == "tv"
 		out = append(out, d)
+		owners = append(owners, owner)
 	}
 	if err := rows.Err(); err != nil {
 		a.internal(w, err)
 		return
 	}
-	// A manager cannot remove another manager's or administrator's browser.
+	// A manager cannot remove another manager's or administrator's browser; their own they can,
+	// as webRemoveDevice allows.
 	if managesHousehold(wu.user) {
 		for i := range out {
-			if out[i].Kind == "browser" && !out[i].Current {
+			own := owners[i].Valid && owners[i].Int64 == wu.user.ID
+			if out[i].Kind == "browser" && !out[i].Current && !own {
 				if m, err := a.browserOwnerManages(r, out[i].ID); err != nil {
 					a.internal(w, err)
 					return

@@ -107,7 +107,7 @@ export default function Devices(): JSX.Element {
   }
 
   function info(d: WebDevice): string[] {
-    const parts: string[] = [d.kind === "tv" ? t("devices.tv") : t("devices.browser")];
+    const parts: string[] = [d.kind === "tv" ? t("devices.tv") : d.app ? t("devices.app") : t("devices.browser")];
     if (d.kind === "tv")
       parts.push(d.lockedProfileId === null ? t("devices.allProfiles") : t("devices.lockedTo", { name: d.lockedProfileName ?? "" }));
     else if (d.current) parts.push(t("devices.thisDevice"));

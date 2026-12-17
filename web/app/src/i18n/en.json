@@ -254,6 +254,7 @@
   "devices.empty": "No devices are paired yet.",
   "devices.tv": "TV",
   "devices.browser": "Browser",
+  "devices.app": "App",
   "devices.allProfiles": "all profiles",
   "devices.lockedTo": "locked to profile {name}",
   "devices.thisDevice": "this device",

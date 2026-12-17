@@ -39,6 +39,8 @@ export interface WebDevice {
   lastSeen: string;
   current: boolean;
   username: string | null;
+  /** A browser device signed in through a Yomi app (the iPhone app), not a web browser. */
+  app: boolean;
   canRemove: boolean;
   canLock: boolean;
 }

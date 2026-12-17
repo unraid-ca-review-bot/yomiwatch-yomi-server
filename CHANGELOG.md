@@ -13,6 +13,11 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 - **No hardware test at every start.** Yomi tests the graphics card again only when Yomi, ffmpeg, the host's kernel or the graphics card changed, or the last test is a week old, so a restart no longer briefly loads the server; Test hardware again (Admin → Settings → Transcoding) still tests at once.
 - **The log shows what background work costs.** The log lines of the background tasks (text in the picture, segments, subtitles, episode stills, resized images) now say how long their ffmpeg runs took and how much processor time they used (`ms`, `cpuMs`), and a single file that took 10 minutes of processor time or more gets a line of its own with its path, so a task that keeps the server busy is easy to find.
 - **Checking subtitles against the audio waits while someone watches.** Reading a film's whole audio track for the subtitle check no longer competes with playback: during the scheduled subtitle runs it waits while someone is watching, and the subtitle is checked in the next run. Sync subtitles and Search subtitles (Admin → Movies or Series → a title) still check at once.
+- **The iPhone app is listed as App.** Under Account → Devices, a device signed in through the Yomi iPhone app now says App instead of Browser.
+
+### Bug Fixes
+
+- **Fixed: a manager could not unpair their own other devices.** Under Account → Devices, someone who may manage the household (or the server administrator) can now unpair their own other browsers and app sign-ins again; only the browsers of other managers stay locked.
 
 ## [0.13.0] - 2026-12-15
 

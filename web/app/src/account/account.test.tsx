@@ -21,6 +21,7 @@ function device(id: number, over: Partial<WebDevice>): WebDevice {
     lastSeen: iso(0),
     current: false,
     username: null,
+    app: false,
     canRemove: true,
     canLock: false,
     ...over,
@@ -30,6 +31,7 @@ function device(id: number, over: Partial<WebDevice>): WebDevice {
 const living = device(1, { name: "Philips OLED living room" });
 const bedroom = device(2, { name: "Tv bedroom", lockedProfileId: 2, lockedProfileName: "Bob", lastSeen: iso(1) });
 const mac = device(3, { name: "Chrome op MacBook", kind: "browser", current: true, username: "family" });
+const phone = device(4, { name: "iPhone van Anna", kind: "browser", app: true, username: "anna" });
 
 const household = {
   household: { id: 1, name: "Jansen" },
@@ -54,15 +56,16 @@ const stored = { stored: anna, profiles: [anna, bob] };
 
 describe("devices", () => {
   it("lists devices with their info lines", async () => {
-    const s = server([living, bedroom, mac]);
+    const s = server([living, bedroom, mac, phone]);
     mountApp("/account/devices", s.handler, stored);
     expect(await screen.findByRole("heading", { name: "Paired devices" })).toBeTruthy();
     const rows = (await screen.findAllByRole("listitem")).filter((li) => li.closest(".device-list"));
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(rows[0].textContent).toContain("Philips OLED living room");
     expect(rows[0].textContent).toContain("TV, all profiles, last used today");
     expect(rows[1].textContent).toContain("TV, locked to profile Bob, last used yesterday");
     expect(rows[2].textContent).toContain("Browser, this device");
+    expect(rows[3].textContent).toContain("App, anna, last used today");
   });
 
   it("unpairing asks first and sends DELETE", async () => {

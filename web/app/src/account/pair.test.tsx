@@ -22,6 +22,7 @@ function device(id: number, over: Partial<WebDevice> = {}): WebDevice {
     lastSeen: new Date().toISOString(),
     current: false,
     username: null,
+    app: false,
     canRemove: true,
     canLock: false,
     ...over,
