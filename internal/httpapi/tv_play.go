@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"os"
@@ -792,12 +794,38 @@ func (a *API) stream(w http.ResponseWriter, r *http.Request) {
 		// one-second precision, so the player would keep a stale playlist
 		// and stall at its end.
 		modTime = time.Time{}
+		b, err := io.ReadAll(f)
+		if err != nil {
+			a.internal(w, err)
+			return
+		}
+		http.ServeContent(w, r, "", modTime, bytes.NewReader(playlistFromStart(b)))
+		return
 	} else {
 		// Segments and init: never from a cache, or the client measures a
 		// cache hit as throughput (part 5). Back-seeks download again.
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	http.ServeContent(w, r, "", modTime, f)
+}
+
+// playlistStart puts players at the start of the stream. The playlist grows while ffmpeg
+// runs (EVENT, no ENDLIST yet), which AVPlayer treats as live: without it, it loads the end
+// of what is there, and after the seek to the start its picture stands still and it is
+// silent until playback reaches that point again.
+const playlistStart = "#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n"
+
+// playlistFromStart returns ffmpeg's playlist with playlistStart after its first line.
+func playlistFromStart(b []byte) []byte {
+	head, rest, ok := bytes.Cut(b, []byte("\n"))
+	if !ok || !bytes.Equal(bytes.TrimSpace(head), []byte("#EXTM3U")) {
+		return b
+	}
+	out := make([]byte, 0, len(b)+len(playlistStart))
+	out = append(out, head...)
+	out = append(out, '\n')
+	out = append(out, playlistStart...)
+	return append(out, rest...)
 }
 
 // keyedLock is a mutex per key (a device), whose waiters can give up.

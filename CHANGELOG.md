@@ -17,6 +17,7 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ### Bug Fixes
 
+- **Fixed: on the iPhone a film started with a still picture and no sound.** For about half a minute after pressing Play the iPhone app showed a still picture without sound before the film really started; it now starts at once.
 - **Fixed: a manager could not unpair their own other devices.** Under Account → Devices, someone who may manage the household (or the server administrator) can now unpair their own other browsers and app sign-ins again; only the browsers of other managers stay locked.
 
 ## [0.13.0] - 2026-12-15

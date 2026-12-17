@@ -159,8 +159,34 @@ func TestStreamPlaylistNeverNotModified(t *testing.T) {
 	}
 	w := e.do(e.h, "GET", p.PlaylistURL, nil, withHeader("If-Modified-Since", time.Now().Add(time.Minute).UTC().Format(http.TimeFormat)))
 	wantStatus(t, w, 200)
-	if w.Body.String() != updated {
+	if w.Body.String() != withStart(updated) {
 		t.Errorf("body = %q, want the updated playlist", w.Body.String())
+	}
+}
+
+// withStart is a playlist as served: with EXT-X-START after its first line.
+func withStart(playlist string) string {
+	return strings.Replace(playlist, "#EXTM3U\n", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n", 1)
+}
+
+// The playlist grows while ffmpeg runs (EVENT), which AVPlayer treats as live and starts at
+// the end of what is there, frozen until the time it loaded there. EXT-X-START puts every
+// player at the start of the stream.
+func TestStreamPlaylistStartsAtTheBeginning(t *testing.T) {
+	e := newEnv(t)
+	_, sesTok, _ := e.tvSession()
+	item, _ := e.movie("Alpha", probeH264, "")
+	p := e.play(sesTok, item, 0)
+	playlist := filepath.Join(e.player.dir, p.SessionID, "index.m3u8")
+	body := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:4.0,\nseg0.m4s\n"
+	if err := os.WriteFile(playlist, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := e.do(e.h, "GET", p.PlaylistURL, nil)
+	wantStatus(t, w, 200)
+	want := "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n#EXT-X-VERSION:7\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:4.0,\nseg0.m4s\n"
+	if w.Body.String() != want {
+		t.Fatalf("playlist = %q, want %q", w.Body.String(), want)
 	}
 }
 
