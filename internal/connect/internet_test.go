@@ -523,3 +523,50 @@ func TestVPSWithCustomURLInvalidAddressIsAddressFailed(t *testing.T) {
 		t.Fatalf("LastError %q", got)
 	}
 }
+
+// A failed check of the public address is logged once per new result,
+// with what to do about it; the same failure on the next update is not.
+func TestPublicCheckFailureLogged(t *testing.T) {
+	e := newEnv(t)
+	e.fake.set(func(f *fakeConnect) { f.publicChk = protocol.PublicCheckTimeout })
+	var buf syncBuffer
+	s := startInternet(t, e, Options{Logger: slog.New(slog.NewTextHandler(&buf, nil))})
+	if err := s.SetInternetPort(t.Context(), 9443); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.updateAddress(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if n := strings.Count(out, "could not reach this server from the internet"); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, out)
+	}
+	if !strings.Contains(out, "check=timeout") || !strings.Contains(out, "forward TCP port 9443") {
+		t.Fatalf("log:\n%s", out)
+	}
+	e.fake.set(func(f *fakeConnect) { f.publicChk = protocol.PublicCheckOK })
+	if err := s.updateAddress(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(buf.String(), "could not reach"); n != 1 {
+		t.Fatalf("logged after ok:\n%s", buf.String())
+	}
+}
+
+// syncBuffer is a bytes.Buffer safe for the background goroutines' logs.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}

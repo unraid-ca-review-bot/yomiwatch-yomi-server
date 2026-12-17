@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -679,7 +680,7 @@ func (s *Service) updateAddress(ctx context.Context) error {
 		}
 	}
 	s.mu.RLock()
-	same, prevIP := key == s.lastKey, s.publicIP
+	same, prevIP, prevCheck := key == s.lastKey, s.publicIP, s.publicCheck
 	s.mu.RUnlock()
 	if same && req.PublicPort == 0 {
 		return nil
@@ -705,7 +706,31 @@ func (s *Service) updateAddress(ctx context.Context) error {
 	if !same || res.PublicIP != prevIP {
 		s.log.Info("address at Yomi Connect updated", "address", addr, "publicPort", req.PublicPort, "publicIP", res.PublicIP)
 	}
+	if hint := publicCheckHint(res.PublicCheck, req.PublicPort); req.PublicPort > 0 && hint != "" && res.PublicCheck != prevCheck {
+		// Once per new result, not on every update of the same failure.
+		s.log.Warn("internet access not active yet: Yomi Connect could not reach this server from the internet",
+			"check", res.PublicCheck, "publicPort", req.PublicPort, "hint", hint)
+	}
 	return nil
+}
+
+// publicCheckHint says what to do about a failed check of the public
+// address (protocol.PublicCheck*); "" for ok, no check or an unknown result.
+func publicCheckHint(check string, port int) string {
+	p := strconv.Itoa(port)
+	switch check {
+	case protocol.PublicCheckTimeout:
+		return "nothing answered on port " + p + ": forward TCP port " + p + " on your router to this server; " +
+			"without a public IPv4 address of your own (CGNAT, DS-Lite) or behind a VPN this cannot work. " +
+			"A failed check is retried after 10 minutes"
+	case protocol.PublicCheckRefused:
+		return "port " + p + " is closed: forward TCP port " + p + " on your router to this server. A failed check is retried after 10 minutes"
+	case protocol.PublicCheckNoTLS, protocol.PublicCheckWrongCertificate, protocol.PublicCheckNoProof:
+		return "another device or program answers on port " + p + ": forward the port to this server, not to another device or a reverse proxy"
+	case protocol.PublicCheckRateLimited:
+		return "too many checks for now; Yomi Connect checks again on a later update"
+	}
+	return ""
 }
 
 // waitingForCertificate reports whether the address is held back until

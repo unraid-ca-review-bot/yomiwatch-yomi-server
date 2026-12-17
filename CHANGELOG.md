@@ -5,6 +5,10 @@ under [Unreleased]; a release moves them under its version (`docs/releasing.md`)
 
 ## [Unreleased]
 
+### Changes & Improvements
+
+- **The log says why internet access is not active yet.** When Yomi Connect cannot reach the server from the internet, the log now says so once, with the reason (for example nothing answered on the port) and what to check, such as the port forwarding rule on your router.
+
 ## [0.16.0] - 2026-12-17
 
 ### Bug Fixes
